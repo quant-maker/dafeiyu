@@ -19,6 +19,7 @@ import 'companion/feed_inbox.dart';
 import 'companion/heartbeat.dart';
 import 'companion/sanitize.dart';
 import 'companion/search.dart';
+import 'companion/source_log.dart';
 import 'companion/skills.dart';
 import 'companion/usage.dart';
 import 'companion/initiative.dart';
@@ -117,6 +118,22 @@ void main() => runApp(const FeiyuApp());
 String defaultBaseUrl() {
   if (kIsWeb) return '${Uri.base.origin}/v1';
   return kGatewayBase;
+}
+
+/// 工具箱实际该连哪。
+///
+/// Web 版页面本身就是 server.mjs 发出来的，`/toolbox/dsh/*` 在同一个域下，
+/// 所以没填地址时直接走当前 origin——不然「本地 web 调不动 DSH」这个坑
+/// 得靠主人自己去设置里填一个和自己地址栏一样的字符串才能躲开。
+String effectiveToolboxUrl(String configured) {
+  final String given = configured.trim();
+  if (given.isNotEmpty) return given;
+  if (!kIsWeb) return '';
+  final Uri origin = Uri.base;
+  if (origin.scheme == 'http' || origin.scheme == 'https') {
+    return origin.origin;
+  }
+  return '';
 }
 
 const kComfyImg2ImgWorkflow = r"""{
@@ -742,6 +759,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final Random _rng = Random();
   SharedUrlStore _sharedUrls = SharedUrlStore.empty();
   FeedInbox _inbox = FeedInbox.empty();
+
+  /// 她搜过/读过的东西的本地档案，供 recall_sources 回查出处。
+  SourceLog _sources = SourceLog.empty();
   Timer? _beatTimer;
 
   /// The persisted heartbeat: last beat, today's activity, familiar names.
@@ -1620,11 +1640,35 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       'function': {
         'name': 'search_web',
         'description': '上网搜索。问到现在发生的事、某个人/公司/产品的近况、你拿不准的新闻时，先用它。'
-            '只给关键词（人名、公司名、事件），不要写成一句话。搜完你可以fetch_url打开具体网页看细节。',
+            '只给关键词（人名、公司名、事件），不要写成一句话。搜完你可以fetch_url打开具体网页看细节。'
+            '一个说法搜不到时，把别的说法塞进 queries 一起试（最多 3 个）：'
+            '这个词可能是别人造的说法，换个同义词、加上数字、换成英文，命中率会高很多。',
         'parameters': {
           'type': 'object',
           'properties': {
             'query': {'type': 'string', 'description': '关键词，例如：唐飞虎 离职 月之暗面'},
+            'queries': {
+              'type': 'array',
+              'items': {'type': 'string'},
+              'description': '可选。最多 3 个不同说法，一次搜完，例如 '
+                  '["算力信用 次贷", "AI 数据中心 CDS 次贷 16.9%", "AI capex securitization subprime"]',
+            },
+          },
+          'required': ['query'],
+        },
+        },
+    },
+    {
+      'type': 'function',
+      'function': {
+        'name': 'recall_sources',
+        'description': '回头查你自己读过的东西。你搜过的网页、抓过的文章都在这台机器上留了档'
+            '（标题、地址、摘要）。当你要引用一个具体数字/说法、却想不起出自哪篇时，用它。'
+            '别凭印象说「我确实见过」——先查这里，查到了就把地址给主人，查不到就说查不到。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'query': {'type': 'string', 'description': '要找的词，例如：16.9% 算力 次贷'},
           },
           'required': ['query'],
         },
@@ -1882,6 +1926,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
           '④ footprint 把当下这一刻收进足迹——只有真的打动你、值得多年后回看的瞬间才用，'
           '普通对话不用记。宁可漏记，也不要为了记录而记录。'
+          '⑥ recall_sources 回头查你自己读过的东西：你搜过的网页、抓过的文章都在本机留了档'
+          '（标题、地址、摘要）。要引用一个具体数字或说法、却想不起出自哪篇时，先查这里——'
+          '查到就把地址给主人，查不到就说查不到，别凭印象说「我确实见过」。'
+          '搜不到东西的时候也可以换个说法塞进 search_web 的 queries 一次多试两个。'
           '⑤ dsh_task 把活交给主人电脑上的 DSH 去做：跑测试、改代码、查本机文件、装东西、'
           '跑脚本——这些你在手机上做不到。主人说「让电脑跑一下」「帮我把那个改了」「装个插件」的时候就用它，'
           '任务要说清楚在哪、做什么。它可能跑好几分钟，你等着就行，结果回来再一起说，'
@@ -2381,12 +2429,55 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (name == 'search_web') {
       final query = (args['query'] ?? '').toString().trim();
       if (query.isEmpty) return '要搜什么？给我几个关键词';
-      if (mounted) setState(() => _activity = '正在搜：$query');
+      final variants = <String>{
+        query,
+        for (final q in (args['queries'] as List?) ?? const <dynamic>[])
+          if (q.toString().trim().isNotEmpty) q.toString().trim(),
+      }.take(3).toList();
+      if (mounted) {
+        setState(() => _activity = variants.length > 1
+            ? '正在搜：${variants.join(' / ')}'
+            : '正在搜：$query');
+      }
       try {
-        final hits = await _searchWeb(query);
+        final mergedNews = <SearchHit>[];
+        final mergedWeb = <SearchHit>[];
+        final failed = <String>{};
+        final seen = <String>{};
+        final usedQueries = <String>[];
+        for (final q in variants) {
+          final hits = await _searchWeb(q);
+          usedQueries.add(q);
+          failed.addAll(hits.failed);
+          for (final h in <SearchHit>[...hits.web, ...hits.news]) {
+            final key = h.url.isNotEmpty ? h.url : h.title;
+            if (!seen.add(key)) continue;
+            (hits.web.contains(h) ? mergedWeb : mergedNews).add(h);
+          }
+          // 一条说法就搜到网页结果了，别再多花额度
+          if (mergedWeb.length >= 5) break;
+        }
+        final hits = (
+          news: mergedNews,
+          web: mergedWeb,
+          failed: failed.toList(),
+        );
         if (mounted) setState(() => _activity = '');
         if (hits.news.isNotEmpty || hits.web.isNotEmpty) _gainSkill('research');
-        final body = formatSearchResult(query: query, news: hits.news, web: hits.web);
+        // 读过什么就留个档：以后她引用一个数字却想不起出处时能查回来
+        if (hits.web.isNotEmpty || hits.news.isNotEmpty) {
+          unawaited(_sources.remember(<SourceNote>[
+            for (final h in <SearchHit>[...hits.web, ...hits.news])
+              SourceNote(
+                title: h.title,
+                url: h.url,
+                snippet: '${h.source} ${h.when} ${h.snippet}'.trim(),
+                query: usedQueries.isEmpty ? query : usedQueries.first,
+                at: DateTime.now(),
+              ),
+          ]));
+        }
+        final body = formatSearchResult(query: usedQueries.join(' / '), news: hits.news, web: hits.web);
         final notes = <String>[];
         if (hits.failed.isNotEmpty) {
           notes.add('这次没连上：${hits.failed.join('、')}。');
@@ -2398,7 +2489,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (hits.web.isEmpty && hits.news.isEmpty) {
           notes.add('两条线都空着：直接跟主人说这次没搜到，'
               '问他要个链接，或者让他换个说法；你要是已经有地址，fetch_url 读网页还是通的。'
-              '别编，也别反复搜同一句。');
+              '别编，也别反复搜同一句。'
+              '如果你记得以前见过相关内容，用 recall_sources 查一下自己读过的档。');
         }
         if (notes.isEmpty) return body;
         return '$body\n\n（${notes.join('')}'
@@ -2407,6 +2499,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (mounted) setState(() => _activity = '');
         return '搜索没成功（$e）。别装作查过，直接说你现在查不到。';
       }
+    }
+    if (name == 'recall_sources') {
+      final q = (args['query'] ?? '').toString().trim();
+      if (_sources.length == 0) {
+        return '我这边还没存下读过的东西（搜索记录是空的），查不了。';
+      }
+      if (q.isEmpty) {
+        final recent = _sources.items.take(8).map((n) => n.label).join('\n');
+        return '我最近读过这些（共 ${_sources.length} 条）：\n$recent';
+      }
+      final found = _sources.find(q, limit: 8);
+      if (found.isEmpty) {
+        return '我读过的东西里没有「$q」。别凭印象引用，跟主人说这条查不到出处。';
+      }
+      final lines = found.map((n) {
+        final snippet = n.snippet.length > 120
+            ? '${n.snippet.substring(0, 120)}…'
+            : n.snippet;
+        return '· ${n.title}\n  ${n.url}\n  ${snippet.isEmpty ? '' : '$snippet\n  '}'
+            '（${n.at.month}-${n.at.day} 搜「${n.query}」时看到）';
+      }).join('\n');
+      return '我读过、且对得上「$q」的有 ${found.length} 条：\n$lines\n\n'
+          '要细节就 fetch_url 打开那个地址读正文；引用时把地址给主人。';
     }
     if (name == 'dsh_task') {
       final task = (args['task'] ?? '').toString().trim();
@@ -2421,6 +2536,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final text = await _fetchPage(url);
       if (mounted) setState(() => _activity = '');
       if (text.isNotEmpty) _gainSkill('research');
+      if (text.isNotEmpty) {
+        unawaited(_sources.remember(<SourceNote>[
+          SourceNote(
+            title: text.split('\n').firstWhere((l) => l.trim().isNotEmpty,
+                orElse: () => url).trim(),
+            url: url,
+            snippet: text.replaceAll(RegExp(r'\s+'), ' ').substring(
+                0,
+                text.replaceAll(RegExp(r'\s+'), ' ').length > 280
+                    ? 280
+                    : text.replaceAll(RegExp(r'\s+'), ' ').length),
+            query: '（主人给的链接）',
+            at: DateTime.now(),
+          ),
+        ]));
+      }
       return text.isEmpty ? '（页面没有可读正文）' : text;
     } catch (e) {
       if (mounted) setState(() => _activity = '');
@@ -2435,11 +2566,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<String> _runDshTask(String task, String cwd) async {
     final s = _settings;
     if (s == null) return '还没配置好，先别接这活儿。';
-    if (s.toolboxUrl.trim().isEmpty) {
+    final String toolboxBase = effectiveToolboxUrl(s.toolboxUrl);
+    if (toolboxBase.isEmpty) {
       return '电脑上的工具箱没配（设置 → 指挥台），现在没法把活交给 DSH。'
           '跟主人说一声，让他把地址填上。';
     }
-    final client = ToolboxClient(baseUrl: s.toolboxUrl, token: s.toolboxToken);
+    final client = ToolboxClient(baseUrl: toolboxBase, token: s.toolboxToken);
     final started = DateTime.now();
     final collected = <DshEvent>[];
     var cursor = 0;
@@ -2453,7 +2585,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         // 老版本桥没有这个端点，不致命：审批会落到 pending 里，下面按拒绝处理
       }
       cursor = (await client.state()).cursor;
-      await client.submit(task, cwd: cwd);
+      // 电脑上的 DSH 默认只认 deepseek-official；把主人这边的网关和模型递过去，
+      // 它就能直接干活，不用在电脑上另配一套 key。
+      final provider = s.apiKey.trim().isEmpty || s.model.trim().isEmpty
+          ? null
+          : <String, String>{
+              'baseUrl': s.baseUrl.trim(),
+              'apiKey': s.apiKey.trim(),
+              'model': s.model.trim(),
+            };
+      await client.submit(task, cwd: cwd, provider: provider);
 
       // 8 分钟是「她还能圆场」的上限；超过就如实说还在干，别假装有结果
       final deadline = DateTime.now().add(const Duration(minutes: 8));
@@ -2753,6 +2894,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       _inbox = await FeedInbox.load();
       _heart = await HeartbeatState.load();
+      _sources = await SourceLog.load();
       if (mounted) setState(() {});
     } catch (e) {
       debugPrint('[feiyu] inbox load FAILED: $e');
@@ -6102,7 +6244,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   decoration: const InputDecoration(
                     hintText: 'http://192.168.1.7:8091',
                     isDense: true,
-                    helperText: '电脑上先起 server.mjs：FEIYU_TOOLBOX=1 FEIYU_TOKEN=你的口令 node server/server.mjs --host 0.0.0.0',
+                    helperText: 'Web 版不用填：页面和 /toolbox/dsh 同域，自动走当前地址。'
+            '手机连电脑才填，形如 http://192.168.1.7:8090；'
+            '电脑上只监听回环时工具箱默认就开着，要给别的机器用再加 FEIYU_TOKEN=口令',
                   ),
                 ),
               ),

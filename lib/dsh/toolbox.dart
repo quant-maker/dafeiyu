@@ -56,12 +56,21 @@ class ToolboxClient {
     return ToolboxState.fromJson(body);
   }
 
-  Future<String> submit(String prompt, {String? cwd}) async {
+  Future<String> submit(
+    String prompt, {
+    String? cwd,
+    Map<String, String>? provider,
+  }) async {
     final body = await _decode(
       _http.post(
         _uri('/task'),
         headers: _headers(json: true),
-        body: jsonEncode(<String, Object?>{'prompt': prompt, if (cwd != null && cwd.isNotEmpty) 'cwd': cwd}),
+        body: jsonEncode(<String, Object?>{
+          'prompt': prompt,
+          if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
+          // 让电脑上的 DSH 直接借用主人这边的网关/模型，不用他再去配环境变量
+          if (provider != null && provider.isNotEmpty) 'provider': provider,
+        }),
       ),
       'task',
     );
@@ -358,10 +367,30 @@ class DshRunReport {
   final String problem;
   final String pendingApproval;
 
+  /// 把机器话翻成人话：这台电脑最常见的两种卡点，直接说怎么解。
+  static String _explain(String problem) {
+    final p = problem.toLowerCase();
+    if (p.contains('no api key') || p.contains('api key for provider')) {
+      return '电脑上的 DSH 没有模型 key（它默认走 deepseek-official）。'
+          '让主人在起 server 之前设一个 DEEPSEEK_API_KEY，'
+          '或者用 FEIYU_DSH_PATCH / FEIYU_DSH_API_KEY 指向别的网关。';
+    }
+    if (p.contains('dsh') &&
+        (p.contains('enoent') || p.contains('not found') || p.contains('不是内部或外部命令'))) {
+      return '这台电脑上没找到 dsh 命令（PATH 里没有）。';
+    }
+    if (p.contains('econnrefused') || p.contains('connect')) {
+      return '连不上电脑上的工具箱服务，看看 server.mjs 还开着没有。';
+    }
+    return problem;
+  }
+
   /// 给她看的那一段话。诚实优先：没干成就说没干成，别写「大概完成了」。
   String forModel() {
     if (!ok) {
-      final parts = <String>['电脑上没干成：${problem.isEmpty ? '它没给出原因' : problem}'];
+      final parts = <String>[
+        '电脑上没干成：${problem.isEmpty ? '它没给出原因' : _explain(problem)}',
+      ];
       if (tools.isNotEmpty) parts.add('它试过：${tools.join('、')}');
       if (pendingApproval.isNotEmpty) parts.add('它想动到目录外面（$pendingApproval），被拦住了');
       parts.add('别编结果；跟主人说清楚卡在哪，需要的话问他一句。');

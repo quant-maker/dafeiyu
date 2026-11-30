@@ -125,6 +125,21 @@ node server/server.mjs
 
 只记接口真的报了的量（`stream_options.include_usage`）；顺手关掉猜测。
 
+### 她读过的能不能查回来（recall_sources）
+
+她会说出一个数字（「16.9%」），过两轮却找不回原文，只能说「我确实见过但复现不出来」——
+这不是记性差，是结果压根没留。现在不这样了：
+
+- 每次 `search_web`、`fetch_url` 拿到的条目，连标题/地址/摘要/查询词写进本机
+  `feiyu.sources.v1`（最多 240 条，只存这些，不存整页正文，也不含聊天内容）
+- 她有个 `recall_sources` 工具，能按词回查自己读过的档；查到了就把地址拿出来，
+  查不到就明说查不到——不许再靠印象引用
+- 中文没有空格，所以匹配除了分词还按二元组比一遍：「算力信用次贷」能对上正文里
+  分开出现的「算力」「次贷」
+
+同时 `search_web` 接受 `queries`（最多 3 个说法）：一个词搜不到时，同义词、加数字、
+换英文一次发出去，不用绕三圈。
+
 ### 上网查东西（search_web）
 
 问「XX 离职是怎么回事」这种当下的事，她得先搜再答，不能拿训练数据硬猜。
@@ -191,12 +206,16 @@ DSH。这条线让她**在聊天里**决定要不要把活派过去：你说「�
 手机 POST /toolbox/dsh/cancel
 ```
 
-电脑这边一条命令起来（`FEIYU_TOOLBOX=1` 才开，默认是关的）：
+电脑这边一条命令起来。**只监听回环（默认）时工具箱自己就开着**——
+本地 web 就是这种情况，页面和 `/toolbox/dsh` 同域，手机上不用填任何地址
+（`effectiveToolboxUrl` 在 web 上默认就是当前 origin）。一旦 `FEIYU_HOST`
+不是回环，就默认关掉、要显式 `FEIYU_TOOLBOX=1`，因为它等于把命令执行敞开给同网段；
+那种情况必须配 `FEIYU_TOKEN`：
 
 ```powershell
-$env:FEIYU_TOOLBOX='1'
 $env:FEIYU_TOKEN='你自己定一个口令'
 $env:FEIYU_HOST='0.0.0.0'          # 手机要连，就得听局域网
+$env:FEIYU_TOOLBOX='1'             # 听局域网时显式打开
 $env:FEIYU_DSH_ROOT='C:\path\to\your\repo'   # 它只能在这个目录里动手
 $env:DEEPSEEK_API_KEY='sk-...'     # acp profile 默认走 deepseek-official
 node server/server.mjs

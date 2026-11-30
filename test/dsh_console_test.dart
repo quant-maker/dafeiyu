@@ -33,7 +33,7 @@ class FakeToolbox extends ToolboxClient {
   }
 
   @override
-  Future<String> submit(String prompt, {String? cwd}) async {
+  Future<String> submit(String prompt, {String? cwd, Map<String, String>? provider}) async {
     submitted.add(prompt);
     busy = true;
     pending = <DshEvent>[

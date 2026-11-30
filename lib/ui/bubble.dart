@@ -23,6 +23,7 @@ class MessageBubble extends StatelessWidget {
     this.maxWidth = 560,
     this.avatarBase64,
     this.userAvatarBase64,
+    this.mark,
   });
 
   final String content;
@@ -35,6 +36,10 @@ class MessageBubble extends StatelessWidget {
   final double maxWidth;
   final String? avatarBase64;
   final String? userAvatarBase64;
+
+  /// 多选时占用头像位：把头像换成勾选圈，正好是原来那么大一块，
+  /// 不会压在气泡或文字上（之前浮在头像上，看不清）。
+  final Widget? mark;
 
   Widget _bubble(BuildContext context) {
     return LayoutBuilder(
@@ -125,13 +130,14 @@ class MessageBubble extends StatelessWidget {
         children: <Widget>[
           Flexible(child: _bubble(context)),
           const SizedBox(width: 8),
-          userAvatarBase64 == null
-              ? const _UserAvatarPlaceholder()
-              : AvatarMark(
-                  size: 26,
-                  ring: false,
-                  imageBase64: userAvatarBase64,
-                ),
+          mark ??
+              (userAvatarBase64 == null
+                  ? const _UserAvatarPlaceholder()
+                  : AvatarMark(
+                      size: 26,
+                      ring: false,
+                      imageBase64: userAvatarBase64,
+                    )),
         ],
       );
     }
@@ -139,7 +145,7 @@ class MessageBubble extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        AvatarMark(size: 26, ring: false, imageBase64: avatarBase64),
+        mark ?? AvatarMark(size: 26, ring: false, imageBase64: avatarBase64),
         const SizedBox(width: 8),
         Flexible(
           child: Column(

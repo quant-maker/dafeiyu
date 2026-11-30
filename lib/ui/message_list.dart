@@ -101,9 +101,11 @@ class MessageList extends StatelessWidget {
         final bool showCaret =
             isLast && busy && !waitingFirstToken && m.role == 'assistant';
 
+        final bool picked = selectionMode && selected.contains(i);
         Widget bubble = MessageBubble(
           content: m.content,
           mine: mine,
+          mark: selectionMode ? _SelectionMark(picked: picked) : null,
           showName: showName,
           image: image,
           typing: typing,
@@ -156,21 +158,6 @@ class MessageList extends StatelessWidget {
                     ),
                   ),
                 content,
-                if (selectionMode)
-                  Positioned(
-                    top: 6,
-                    left: mine ? null : 10,
-                    right: mine ? 10 : null,
-                    child: IgnorePointer(
-                      child: Icon(
-                        picked
-                            ? Icons.check_circle_rounded
-                            : Icons.radio_button_unchecked,
-                        size: 18,
-                        color: picked ? AppPalette.primary : AppPalette.text3,
-                      ),
-                    ),
-                  ),
               ],
             ),
           );
@@ -197,6 +184,36 @@ class MessageList extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// 多选时的勾选圈，占头像那一格（26px）。
+///
+/// 选中的是实心金圈 + 白勾，没选的是空心圈；两种都 26px，
+/// 所以进多选那一刻气泡不会因为「头像换成了圈」而跳一下。
+class _SelectionMark extends StatelessWidget {
+  const _SelectionMark({required this.picked});
+
+  final bool picked;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!picked) {
+      return const Icon(
+        Icons.radio_button_unchecked,
+        size: 24,
+        color: AppPalette.text3,
+      );
+    }
+    return Container(
+      width: 26,
+      height: 26,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppPalette.primary,
+      ),
+      child: const Icon(Icons.check_rounded, size: 17, color: AppPalette.ink),
     );
   }
 }

@@ -139,6 +139,25 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
     ready: false,
   }
 
+  // 启动参数里的默认路线；每来一个任务都可以用请求里带的 provider 覆盖。
+  // 这样主人不用为了「手机指挥电脑」去电脑上配一堆环境变量：
+  // 手机把自己的 baseUrl / key / model 一起递过来就行。
+  let provider = null // { baseUrl, apiKey, model }
+
+  function providerEnv() {
+    if (!provider) return {}
+    const out = {}
+    if (provider.apiKey) out.FEIYU_DSH_API_KEY = provider.apiKey
+    if (provider.baseUrl) out.FEIYU_DSH_BASE_URL = provider.baseUrl
+    if (provider.model) out.FEIYU_DSH_MODEL_NAME = provider.model
+    return out
+  }
+
+  function modelValue() {
+    if (provider?.model) return JSON.stringify(['custom', provider.model])
+    return model || ''
+  }
+
   const client = new AcpClient({
     dshBin,
     patchArgs: patchPath ? ['--patch', patchPath] : [],
@@ -146,6 +165,25 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
     env,
     log,
   })
+
+  /** 换了网关就重启子进程（env 只在 spawn 时生效），并把旧会话放下。 */
+  function applyProvider(next) {
+    if (!next) return false
+    const key = JSON.stringify([next.baseUrl || '', next.apiKey ? 'k' : '', next.model || ''])
+    const before = provider
+      ? JSON.stringify([provider.baseUrl || '', provider.apiKey ? 'k' : '', provider.model || ''])
+      : ''
+    if (key === before) return false
+    if (state.busy) return false // 正在干就先不换，下一单再说
+    provider = next
+    client.stop()
+    state.ready = false
+    client.opts.env = { ...env, ...providerEnv() }
+    push('note', {
+      text: `这条线的模型换成 ${next.model || '默认'}（走 ${next.baseUrl || '默认地址'}）`,
+    })
+    return true
+  }
 
   function push(kind, data = {}) {
     const ev = { seq: ++state.seq, at: new Date().toISOString(), kind, ...data }
@@ -258,6 +296,7 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
   }
 
   async function startTask(prompt, opts = {}) {
+    if (opts.provider) applyProvider(opts.provider)
     if (state.busy) throw Object.assign(new Error('上一件事还没干完'), { code: 'busy' })
     const workdir = resolveWorkdir(opts.cwd)
     state.busy = true
@@ -280,15 +319,16 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
         const session = await client.request('session/new', { cwd: workdir, mcpServers: [] }, 120_000)
         task.sessionId = session.sessionId
         push('session', { taskId: task.taskId, sessionId: session.sessionId, configOptions: session.configOptions || [] })
-        if (model) {
+        const wantedModel = modelValue()
+        if (wantedModel) {
           try {
             await client.request('session/set_config_option', {
               sessionId: session.sessionId,
               configId: 'model',
-              value: model,
+              value: wantedModel,
             }, 30_000)
           } catch (e) {
-            push('note', { text: `模型没切成 ${model}，用默认的继续（${e.message}）` })
+            push('note', { text: `模型没切成 ${wantedModel}，用默认的继续（${e.message}）` })
           }
         }
         const result = await client.request('session/prompt', {
@@ -357,7 +397,7 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
             busy: state.busy,
             cursor: state.seq,
             root,
-            model: model || '',
+            model: modelValue(),
             lastError: state.lastError,
             current: state.current
               ? { taskId: state.current.taskId, prompt: state.current.prompt, startedAt: state.current.startedAt }
@@ -370,7 +410,15 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
           const prompt = String(ctx.body?.prompt || '').trim()
           if (!prompt) return ctx.json({ error: '没写要干什么' }, 400)
           try {
-            const task = await startTask(prompt, { cwd: ctx.body?.cwd })
+            const rawProvider = ctx.body?.provider
+            const provider = rawProvider && typeof rawProvider === 'object'
+              ? {
+                  baseUrl: String(rawProvider.baseUrl || '').trim(),
+                  apiKey: String(rawProvider.apiKey || '').trim(),
+                  model: String(rawProvider.model || '').trim(),
+                }
+              : null
+            const task = await startTask(prompt, { cwd: ctx.body?.cwd, provider })
             ctx.json({ taskId: task.taskId, cwd: task.cwd, seq: state.seq })
           } catch (e) {
             ctx.json({ error: e.message, code: e.code || '' }, e.code === 'busy' ? 409 : 400)

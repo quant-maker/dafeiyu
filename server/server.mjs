@@ -652,13 +652,27 @@ async function searchWeb(req, res) {
 }
 
 // ---- 工具箱：手机上的她指挥电脑上的 DSH ----------------------------------
-// 默认关着（FEIYU_TOOLBOX=1 才开），因为这条线能把命令跑在这台电脑上。
-const TOOLBOX_ON = process.env.FEIYU_TOOLBOX === '1'
+// 只监听回环时默认开（本地 web 就是这种情况，主人不该为了用一下还得记环境变量）；
+// 一旦监听 0.0.0.0 / 局域网地址就默认关，因为那时它等于把命令执行暴露给同网段。
+// 要强制关：FEIYU_TOOLBOX=0。要强制开：FEIYU_TOOLBOX=1。
+const BIND_HOST_RAW = process.env.FEIYU_HOST || '127.0.0.1'
+const LOOPBACK_ONLY = BIND_HOST_RAW === '127.0.0.1' || BIND_HOST_RAW === 'localhost' || BIND_HOST_RAW === '::1'
+const TOOLBOX_ENV = (process.env.FEIYU_TOOLBOX || '').trim()
+const TOOLBOX_ON = TOOLBOX_ENV === '1' || (TOOLBOX_ENV === '' && LOOPBACK_ONLY)
 const TOOLBOX_TOKEN = (process.env.FEIYU_TOKEN || '').trim()
 const DSH_ROOT = path.resolve(process.env.FEIYU_DSH_ROOT || path.join(here, '..', '..'))
 const DSH_BIN = process.env.FEIYU_DSH_BIN || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
 const DSH_MODEL = process.env.FEIYU_DSH_MODEL || ''
-const DSH_PATCH = process.env.FEIYU_DSH_PATCH || ''
+// 相对路径要按「这个文件所在目录」解析：dsh 子进程的 cwd 是 DSH_ROOT，
+// 相对路径会被它按自己那边解释，结果找不到 overlay（ENOENT）。
+// 默认就用随仓库带的那个 overlay：它只多声明一个 custom 网关路由，
+// 不改变默认模型。手机端可以把 baseUrl/key/model 随任务递过来，
+// 于是「用电脑上的 DSH」不需要在电脑上先摆一堆环境变量。
+const BUNDLED_PATCH = path.join(here, 'dsh-acp.patch.yml')
+const PATCH_ENV = (process.env.FEIYU_DSH_PATCH || '').trim()
+const DSH_PATCH = PATCH_ENV
+  ? path.resolve(here, '..', PATCH_ENV)
+  : (fs.existsSync(BUNDLED_PATCH) ? BUNDLED_PATCH : '')
 
 /** 局域网也得有个门：带了 FEIYU_TOKEN 就要求同样的 x-feiyu-token。 */
 function toolboxAllowed(req) {
@@ -723,7 +737,12 @@ function handleToolbox(req, res) {
   }
   if (!toolboxAllowed(req)) {
     return send(
-      { error: TOOLBOX_ON ? '口令不对' : '工具箱没开（启动时加 FEIYU_TOOLBOX=1）' },
+      {
+        error: TOOLBOX_ON
+          ? '口令不对'
+          : `工具箱没开（现在监听 ${BIND_HOST_RAW}，为了安全默认只在本机回环上开；`
+            + `要开就设 FEIYU_TOOLBOX=1 再启动，或者只听回环）`,
+      },
       403,
     )
   }
@@ -752,5 +771,10 @@ const BIND_HOST = process.env.FEIYU_HOST || '127.0.0.1'
 server.listen(PORT, BIND_HOST, () => {
   console.log(`feiyu web on http://${BIND_HOST}:${PORT}  (static: ${WEB_ROOT})`)
   console.log(`/v1/* -> ${UPSTREAM}`)
-  if (TOOLBOX_ON) console.log(`/toolbox/dsh/* -> ${DSH_BIN} (root ${DSH_ROOT}${DSH_MODEL ? `, model ${DSH_MODEL}` : ''})`)
+  if (TOOLBOX_ON) {
+    console.log(`/toolbox/dsh/* -> ${DSH_BIN} (root ${DSH_ROOT}${DSH_MODEL ? `, model ${DSH_MODEL}` : ''})`)
+    if (!TOOLBOX_TOKEN) console.log('toolbox: 没设 FEIYU_TOKEN，只认回环来源；要跨网用必须设口令')
+  } else {
+    console.log(`toolbox: 关着（FEIYU_TOOLBOX=${TOOLBOX_ENV || '未设'}, host=${BIND_HOST_RAW}）`)
+  }
 })

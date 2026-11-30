@@ -60,14 +60,14 @@ void main() {
       onToggle: (_) {},
     ));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
     expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
   });
 
   testWidgets('不在多选时没有勾选圈，也不拦截点击', (WidgetTester tester) async {
     await tester.pumpWidget(_host(messages, onStart: (_) {}));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
     expect(find.byIcon(Icons.radio_button_unchecked), findsNothing);
   });
 }
