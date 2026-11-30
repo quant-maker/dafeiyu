@@ -453,6 +453,71 @@ function parseBingHtml(html, query, limit = 6) {
   return hits
 }
 
+// DuckDuckGo 的 html 版。链接是 `//duckduckgo.com/l/?uddg=<真地址>` 的壳，得拆开，
+// 不然她 fetch_url 只会拿到 DDG 的跳转页。
+function ddgUrl(href) {
+  let raw = String(href || '').replace(/&amp;/g, '&').trim()
+  if (raw.startsWith('//')) raw = 'https:' + raw
+  try {
+    const u = new URL(raw)
+    const target = u.searchParams.get('uddg')
+    if (target && /^https?:\/\//.test(target)) return target
+  } catch (_) {}
+  return raw
+}
+
+function parseDdgHtml(html, query, limit = 6) {
+  if (!html) return []
+  const tokens = String(query || '')
+    .split(/[\s,，、]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+  const hits = []
+  const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g
+  let m
+  while ((m = re.exec(html)) !== null) {
+    const url = ddgUrl(m[1])
+    const title = xmlText(m[2])
+    if (!title || !/^https?:\/\//.test(url)) continue
+    if (tokens.length && !tokens.some((t) => title.toLowerCase().includes(t))) continue
+    const rest = html.slice(m.index + m[0].length)
+    const snip = rest.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/)
+    let snippet = snip ? xmlText(snip[1]) : ''
+    if (snippet.length > 160) snippet = snippet.slice(0, 160) + '…'
+    hits.push({ title, source: hostOf(url), url, when: '', snippet })
+    if (hits.length >= limit) break
+  }
+  return hits
+}
+
+// 百度移动版（m.baidu.com）的服务端渲染结果。
+// 真地址大多在 mu="http..." 上，链接壳是 /from=...&word=...；拿不到 mu 的跳过，
+// 宁可少给几条，也不给她一个跳转壳。
+function parseBaiduHtml(html, query, limit = 6) {
+  if (!html) return []
+  if (/百度安全验证|网络不给力/.test(html)) return []
+  const tokens = String(query || '')
+    .split(/[\s,，、]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+  const hits = []
+  const blocks = html.match(/<div[^>]*class="c-container[^"]*"[\s\S]*?(?=<div[^>]*class="c-container|$)/g) || []
+  for (const block of blocks) {
+    const mu = block.match(/mu="(https?:\/\/[^"]+)"/)
+    const head = block.match(/<[^>]*class="c-title[^"]*"[^>]*>([\s\S]*?)<\/(?:div|a)>/)
+    const title = head ? xmlText(head[1]) : ''
+    const url = mu ? mu[1].replace(/&amp;/g, '&') : ''
+    if (!title || !/^https?:\/\//.test(url)) continue
+    if (tokens.length && !tokens.some((t) => title.toLowerCase().includes(t))) continue
+    const abs = block.match(/class="c-abstract[^"]*"[^>]*>([\s\S]*?)<\/div>/)
+    let snippet = abs ? xmlText(abs[1]) : ''
+    if (snippet.length > 160) snippet = snippet.slice(0, 160) + '…'
+    hits.push({ title, source: hostOf(url), url, when: '', snippet })
+    if (hits.length >= limit) break
+  }
+  return hits
+}
+
 function parseWeb(xml, query, limit = 5) {
   const tokens = String(query || '')
     .split(/[\s,，、]+/)
@@ -471,6 +536,45 @@ function parseWeb(xml, query, limit = 5) {
   return hits
 }
 
+// 每台机器对每个引擎的好日子大概只有一次：被挡过就冷静十分钟，别拿它当失败去刷屏。
+const engineBlockedUntil = new Map()
+const ENGINE_COOLDOWN_MS = 10 * 60 * 1000
+
+function engineCooling(name) {
+  const until = engineBlockedUntil.get(name) || 0
+  return Date.now() < until
+}
+
+function coolEngine(name) {
+  engineBlockedUntil.set(name, Date.now() + ENGINE_COOLDOWN_MS)
+}
+
+// Tavily：填了 key 才有的一条稳一点的线。
+async function tavilySearch(key, q) {
+  const body = JSON.stringify({ query: q, max_results: 6, search_depth: 'basic' })
+  const res = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body,
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (!res.ok) return null
+  const data = await res.json().catch(() => null)
+  const list = Array.isArray(data?.results) ? data.results : []
+  return list
+    .filter((r) => r && r.title && /^https?:\/\//.test(String(r.url || '')))
+    .slice(0, 6)
+    .map((r) => {
+      let snippet = String(r.content || '').trim()
+      if (snippet.length > 160) snippet = snippet.slice(0, 160) + '…'
+      return { title: String(r.title), source: hostOf(String(r.url)), url: String(r.url), when: '', snippet }
+    })
+}
+
+// 搜过的先记十分钟：这网络里每家的额度就那么点，同一句话问两遍不该再撞一次。
+const searchCache = new Map()
+const SEARCH_CACHE_MS = 10 * 60 * 1000
+
 async function searchWeb(req, res) {
   const u = new URL(req.url || '/', 'http://127.0.0.1')
   const q = (u.searchParams.get('q') || '').trim()
@@ -479,17 +583,72 @@ async function searchWeb(req, res) {
     return res.end(JSON.stringify({ error: 'q required' }))
   }
   const enc = encodeURIComponent(q)
-  const [newsXml, webHtml] = await Promise.all([
-    grabXml(`https://news.google.com/rss/search?q=${enc}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`),
-    grabHtml(`https://cn.bing.com/search?q=${enc}&count=6&setlang=zh-CN`, { browser: true }),
-  ])
+  // 主人填了搜索 key 就走 API：这条路不受本机出口被限流的影响。
+  const userKey = String(req.headers['x-search-key'] || process.env.FEIYU_SEARCH_KEY || '').trim()
+  const cached = searchCache.get(q)
+  if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) {
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    return res.end(JSON.stringify({ ...cached.payload, cached: true }))
+  }
+  if (userKey) {
+    const tavily = await tavilySearch(userKey, q).catch(() => null)
+    if (tavily && tavily.length) {
+      const newsXml = await grabXml(
+        `https://news.google.com/rss/search?q=${enc}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`,
+      )
+      const payload = { news: parseNews(newsXml), web: tavily, failed: [], via: 'tavily' }
+      searchCache.set(q, { at: Date.now(), payload })
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      return res.end(JSON.stringify(payload))
+    }
+    // key 不通就继续走抓取，别因为一个坏 key 整条路都不通
+  }
+
+  const newsXml = await grabXml(
+    `https://news.google.com/rss/search?q=${enc}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`,
+  )
   const news = parseNews(newsXml)
-  const web = parseBingHtml(webHtml, q)
   const failed = []
   if (!newsXml) failed.push('Google News')
-  if (!webHtml) failed.push('必应')
+
+  // 网页那一路：DDG 最好但只给一次，百度次之，必应现在已经从这边跳不回来了。
+  let web = []
+  if (!engineCooling('duckduckgo')) {
+    const ddgHtml = await grabHtml(
+      `https://html.duckduckgo.com/html/?q=${enc}&kl=cn-zh`,
+      { browser: true },
+    )
+    web = parseDdgHtml(ddgHtml, q)
+    if (!web.length) {
+      coolEngine('duckduckgo')
+      failed.push('DuckDuckGo')
+    }
+  } else {
+    failed.push('DuckDuckGo（刚才被限流过，先放过它）')
+  }
+  if (!web.length && !engineCooling('baidu')) {
+    const baiduHtml = await grabHtml(`https://m.baidu.com/s?word=${enc}`, { browser: true })
+    web = parseBaiduHtml(baiduHtml, q)
+    if (!web.length) {
+      coolEngine('baidu')
+      failed.push('百度')
+    }
+  }
+  if (!web.length && !engineCooling('bing')) {
+    const bingHtml = await grabHtml(
+      `https://cn.bing.com/search?q=${enc}&count=6&setlang=zh-CN`,
+      { browser: true },
+    )
+    web = parseBingHtml(bingHtml, q)
+    if (!web.length) {
+      coolEngine('bing')
+      failed.push('必应（一直 301，这会儿是真进不去）')
+    }
+  }
+  const payload = { news, web, failed }
+  if (news.length || web.length) searchCache.set(q, { at: Date.now(), payload })
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-  res.end(JSON.stringify({ news, web, failed }))
+  res.end(JSON.stringify(payload))
 }
 
 // ---- 工具箱：手机上的她指挥电脑上的 DSH ----------------------------------

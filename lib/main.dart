@@ -183,6 +183,9 @@ class Settings {
 
   /// DSH 想在目录外面动手时，自动放行还是拦住。默认拦——那是提权请求。
   bool toolboxAutoApprove;
+
+  /// 搜索 API 的 key（Tavily）。填了就不再靠抓别人的结果页碰运气。
+  String searchKey;
   String comfyWorkflow;
   String comfyWorkflowRemoveBg;
   String comfyWorkflowEdit;
@@ -223,6 +226,7 @@ class Settings {
     this.toolboxUrl = '',
     this.toolboxToken = '',
     this.toolboxAutoApprove = false,
+    this.searchKey = '',
     // Ship a working default so 画画 isn't dead on first run; settings can
     // switch to Z-Image Turbo (or paste a custom JSON) at any time.
     this.comfyWorkflow = kComfySdTurboWorkflow,
@@ -294,6 +298,7 @@ class Settings {
       toolboxUrl: (j['toolboxUrl'] ?? '') as String? ?? '',
       toolboxToken: (j['toolboxToken'] ?? '') as String? ?? '',
       toolboxAutoApprove: j['toolboxAutoApprove'] as bool? ?? false,
+      searchKey: (j['searchKey'] ?? '') as String? ?? '',
       comfyWorkflow: comfyWorkflowUpgrade(
         (j['comfyWorkflow'] as String? ?? '').trim().isEmpty
             ? kComfySdTurboWorkflow
@@ -354,6 +359,7 @@ class Settings {
         'toolboxUrl': toolboxUrl,
         'toolboxToken': toolboxToken,
         'toolboxAutoApprove': toolboxAutoApprove,
+        'searchKey': searchKey,
         'comfyWorkflow': comfyWorkflow,
         'comfyWorkflowRemoveBg': comfyWorkflowRemoveBg,
         'comfyWorkflowEdit': comfyWorkflowEdit,
@@ -2375,8 +2381,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (mounted) setState(() => _activity = '');
         if (hits.news.isNotEmpty || hits.web.isNotEmpty) _gainSkill('research');
         final body = formatSearchResult(query: query, news: hits.news, web: hits.web);
-        if (hits.failed.isEmpty) return body;
-        return '$body\n\n（这次没连上：${hits.failed.join('、')}。'
+        final notes = <String>[];
+        if (hits.failed.isNotEmpty) {
+          notes.add('这次没连上：${hits.failed.join('、')}。');
+        }
+        if (hits.web.isEmpty && hits.news.isNotEmpty) {
+          notes.add('只有新闻那条线回来了，网页搜索是空的——'
+              '别把这些新闻说成「我找到那个帖子」；说清楚你只看到新闻。');
+        }
+        if (hits.web.isEmpty && hits.news.isEmpty) {
+          notes.add('两条线都空着：直接跟主人说这次没搜到，'
+              '问他要个链接，或者让他换个说法；你要是已经有地址，fetch_url 读网页还是通的。'
+              '别编，也别反复搜同一句。');
+        }
+        if (notes.isEmpty) return body;
+        return '$body\n\n（${notes.join('')}'
             '跟主人提一句哪条线没通就行，别把别的说成也打不开。）';
       } catch (e) {
         if (mounted) setState(() => _activity = '');
@@ -2495,14 +2514,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// 搜索。Web 端走 server 的 /search 反代（浏览器抓不了跨域），手机端直连。
   ///
-  /// 手机上的主路是**必应网页版 HTML**（国内可达、带摘要、带原链接），
-  /// Google News 只当加料（有日期、但国内常常不通）。哪条线断了要如实回执，
-  /// 不然她会替失败编理由——上次就说成「连 bing 都打不开」。
+  /// 现在的顺序：填了搜索 key 就走 Tavily（稳）；没填就抓结果页——
+  /// DuckDuckGo 第一、百度第二、必应垫底（2026-11 起必应在这台机器上是无限 301）。
+  /// Google News 一直跟着当加料。哪条线断了要如实回执，不然她会替失败编理由。
   Future<({List<SearchHit> news, List<SearchHit> web, List<String> failed})>
       _searchWeb(String query) async {
     if (kIsWeb) {
       final url = '${Uri.base.origin}/search?q=${Uri.encodeQueryComponent(query)}';
-      final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
+      final key = (_settings?.searchKey ?? '').trim();
+      final res = await http
+          .get(
+            Uri.parse(url),
+            headers: <String, String>{if (key.isNotEmpty) 'x-search-key': key},
+          )
+          .timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) throw Exception('代理 HTTP ${res.statusCode}');
       final data = (jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true)) as Map)
           .cast<String, dynamic>();
@@ -2536,23 +2561,89 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     }
 
-    // 必应用浏览器 UA 才给服务端渲染的结果页。
+    // 每家搜索引擎对这台机器只给一次好脸：命中不了就晾十分钟，别一直撞。
     const browserUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
         '(KHTML, like Gecko) Chrome/124.0 Safari/537.36';
-    final webUrl = searchUrls(query).last; // cn.bing.com 的网页版
-    final got = await Future.wait(<Future<String?>>[
-      grab(searchUrls(query).first),
-      grab(webUrl, ua: browserUa),
-    ]);
-    final failed = <String>[
-      if (got[0] == null) 'Google News',
-      if (got[1] == null) '必应',
-    ];
-    final news = got[0] == null ? const <SearchHit>[] : parseGoogleNewsRss(got[0]!);
-    final web = got[1] == null
-        ? const <SearchHit>[]
-        : onlyRelevant(parseBingHtml(got[1]!), query);
+    final key = (_settings?.searchKey ?? '').trim();
+    if (key.isNotEmpty) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse('https://api.tavily.com/search'),
+              headers: <String, String>{
+                'content-type': 'application/json',
+                'authorization': 'Bearer $key',
+              },
+              body: jsonEncode(<String, Object?>{
+                'query': query,
+                'max_results': 6,
+                'search_depth': 'basic',
+              }),
+            )
+            .timeout(const Duration(seconds: 30));
+        if (res.statusCode == 200) {
+          final web = parseTavilyJson(utf8.decode(res.bodyBytes));
+          if (web.isNotEmpty) {
+            final newsHtml = await grab(searchUrls(query).first);
+            return (
+              news: newsHtml == null ? const <SearchHit>[] : parseGoogleNewsRss(newsHtml),
+              web: web,
+              failed: const <String>[],
+            );
+          }
+        }
+        debugPrint('[feiyu] tavily HTTP ${res.statusCode}');
+      } catch (e) {
+        debugPrint('[feiyu] tavily failed: $e');
+      }
+      // key 不通就退回抓取那套，别因为一个坏 key 就不搜了
+    }
+    final urls = searchUrls(query);
+    final newsHtml = await grab(urls[0]);
+    final failed = <String>[if (newsHtml == null) 'Google News'];
+    final news = newsHtml == null ? const <SearchHit>[] : parseGoogleNewsRss(newsHtml);
+
+    var web = const <SearchHit>[];
+    if (_engineCooling('duckduckgo')) {
+      failed.add('DuckDuckGo（刚才被限流过，先放过它）');
+    } else {
+      final ddg = await grab(urls[1], ua: browserUa);
+      if (ddg != null) web = onlyRelevant(parseDdgHtml(ddg), query);
+      if (web.isEmpty) {
+        _coolEngine('duckduckgo');
+        failed.add('DuckDuckGo');
+      }
+    }
+    if (web.isEmpty && !_engineCooling('baidu')) {
+      final baidu = await grab('https://m.baidu.com/s?word=${Uri.encodeQueryComponent(query)}',
+          ua: browserUa);
+      if (baidu != null) web = onlyRelevant(parseBaiduHtml(baidu), query);
+      if (web.isEmpty) {
+        _coolEngine('baidu');
+        failed.add('百度');
+      }
+    }
+    if (web.isEmpty && !_engineCooling('bing')) {
+      final bing = await grab(urls.last, ua: browserUa);
+      if (bing != null) web = onlyRelevant(parseBingHtml(bing), query);
+      if (web.isEmpty) {
+        _coolEngine('bing');
+        failed.add('必应（一直 301，这会儿是真进不去）');
+      }
+    }
     return (news: news, web: web, failed: failed);
+  }
+
+  /// 被挡过的引擎，十分钟内不再去撞——每撞一次只是把同样的失败再演一遍。
+  final Map<String, DateTime> _engineBlockedUntil = <String, DateTime>{};
+
+  bool _engineCooling(String engine) {
+    final until = _engineBlockedUntil[engine];
+    return until != null && DateTime.now().isBefore(until);
+  }
+
+  void _coolEngine(String engine) {
+    _engineBlockedUntil[engine] = DateTime.now().add(const Duration(minutes: 10));
   }
 
   Future<String> _fetchPage(String url) async {
@@ -4238,6 +4329,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _comfyUrl;
   late final TextEditingController _toolboxUrl;
   late final TextEditingController _toolboxToken;
+  late final TextEditingController _searchKey;
   bool _toolboxAutoApprove = false;
   String _toolboxStatus = '';
   bool _toolboxTesting = false;
@@ -4298,6 +4390,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _comfyUrl = TextEditingController(text: widget.initial.comfyUrl);
     _toolboxUrl = TextEditingController(text: widget.initial.toolboxUrl);
     _toolboxToken = TextEditingController(text: widget.initial.toolboxToken);
+    _searchKey = TextEditingController(text: widget.initial.searchKey);
     _toolboxAutoApprove = widget.initial.toolboxAutoApprove;
     _comfyWorkflow = TextEditingController(text: widget.initial.comfyWorkflow);
     _comfyRemoveBg = TextEditingController(text: widget.initial.comfyWorkflowRemoveBg);
@@ -4552,6 +4645,7 @@ class _SettingsPageState extends State<SettingsPage> {
       toolboxUrl: _toolboxUrl.text.trim(),
       toolboxToken: _toolboxToken.text.trim(),
       toolboxAutoApprove: _toolboxAutoApprove,
+      searchKey: _searchKey.text.trim(),
     );
   }
 
@@ -5890,6 +5984,31 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: const Icon(Icons.auto_fix_high, size: 16),
                   label: const Text('填入示例（SD-Turbo img2img）', style: TextStyle(fontSize: 12)),
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SectionCard(
+            title: '上网搜索',
+            children: <Widget>[
+              SettingsRow(
+                label: '搜索 key（可选）',
+                child: TextField(
+                  key: const ValueKey('settings-search-key'),
+                  controller: _searchKey,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    hintText: 'tvly-…（Tavily 的 key）',
+                    isDense: true,
+                    helperText: '填了就改成走 API，不再靠抓结果页碰运气；不填也照常能用，只是常被挡',
+                  ),
+                ),
+              ),
+              Text(
+                '这两周实测：必应从这台机器是无限 301，DDG 和百度各自只给一次好脸，'
+                '再问就是验证码。填个 key（tavily.com 有免费额度）搜索就稳了，'
+                '一个月一千次够你俩用。',
+                style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
               ),
             ],
           ),

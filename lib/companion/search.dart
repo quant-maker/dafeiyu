@@ -4,6 +4,8 @@
 /// /search 反代，两条路都落到同一个 [SearchHit] 上。
 library;
 
+import 'dart:convert';
+
 class SearchHit {
   const SearchHit({
     required this.title,
@@ -75,6 +77,116 @@ List<SearchHit> parseGoogleNewsRss(String xml, {int limit = 6}) {
   return hits;
 }
 
+/// DuckDuckGo 的 HTML 版（html.duckduckgo.com）。
+///
+/// 2026-11 实测：必应被墙到无限 301（`cn.bing.com` 和 `www.bing.com` 都跳死），
+/// 搜狗/猫悄给验证码，只有 DDG 的 html 版还给十来个能读的结果。所以它现在是
+/// 网页搜索的第一条线，必应退到后面当备用。
+///
+/// 它的链接是 `//duckduckgo.com/l/?uddg=<真实地址>` 的跳转壳，得拆出来，
+/// 不然她拿去 fetch_url 只会抓到 DDG 的一跳页。
+List<SearchHit> parseDdgHtml(String html, {int limit = 6}) {
+  if (html.isEmpty) return const <SearchHit>[];
+  final hits = <SearchHit>[];
+  final linkRe = RegExp(
+    r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>',
+  );
+  for (final m in linkRe.allMatches(html)) {
+    final url = decodeDdgUrl(m.group(1)!);
+    final title = _xmlText(m.group(2)!);
+    if (title.isEmpty || !url.startsWith('http')) continue;
+    // 摘要紧跟在标题后面，取这一条之后最近的那个 result__snippet
+    final rest = html.substring(m.end);
+    final snip = RegExp(r'class="result__snippet"[^>]*>([\s\S]*?)</a>')
+        .firstMatch(rest);
+    var snippet = snip == null ? '' : _xmlText(snip.group(1)!).trim();
+    if (snippet.length > 160) snippet = '${snippet.substring(0, 160)}…';
+    hits.add(SearchHit(
+      title: title,
+      source: _hostOf(url),
+      url: url,
+      snippet: snippet,
+    ));
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/// 把 DDG 的 `//duckduckgo.com/l/?uddg=...` 壳拆成真地址。
+String decodeDdgUrl(String href) {
+  var raw = _unescape(href.trim());
+  if (raw.startsWith('//')) raw = 'https:$raw';
+  final uri = Uri.tryParse(raw);
+  if (uri == null) return raw;
+  final target = uri.queryParameters['uddg'];
+  if (target != null && target.startsWith('http')) return target;
+  return raw;
+}
+
+/// Tavily 的搜索 API 返回（`{"results":[{"title","url","content"}]}`）。
+///
+/// 这条线是给「抓网页这条路彻底被挡」的那种网络准备的：填一个 key，搜索就从
+/// 碰运气变成有把握。没填 key 的时候一切照旧走抓取。
+List<SearchHit> parseTavilyJson(String body, {int limit = 6}) {
+  if (body.trim().isEmpty) return const <SearchHit>[];
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(body);
+  } catch (_) {
+    return const <SearchHit>[];
+  }
+  if (decoded is! Map) return const <SearchHit>[];
+  final raw = decoded['results'];
+  if (raw is! List) return const <SearchHit>[];
+  final hits = <SearchHit>[];
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final title = (item['title'] ?? '').toString().trim();
+    final url = (item['url'] ?? '').toString().trim();
+    if (title.isEmpty || !url.startsWith('http')) continue;
+    var snippet = (item['content'] ?? '').toString().trim();
+    if (snippet.length > 160) snippet = '${snippet.substring(0, 160)}…';
+    hits.add(SearchHit(
+      title: title,
+      source: _hostOf(url),
+      url: url,
+      snippet: snippet,
+    ));
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/// 百度移动版（m.baidu.com）：真地址大多在 `mu="…"` 上，壳是 `/from=…` 跳转。
+List<SearchHit> parseBaiduHtml(String html, {int limit = 6}) {
+  if (html.isEmpty) return const <SearchHit>[];
+  if (html.contains('百度安全验证') || html.contains('网络不给力')) {
+    return const <SearchHit>[];
+  }
+  final hits = <SearchHit>[];
+  for (final block in html.split('c-container').skip(1)) {
+    final mu = RegExp(r'mu="(https?://[^"]+)"').firstMatch(block);
+    final head = RegExp(r'class="c-title[^"]*"[^>]*>([\s\S]*?)</(?:div|a)>')
+        .firstMatch(block);
+    if (head == null) continue;
+    final title = _xmlText(head.group(1)!);
+    final url = mu?.group(1)?.replaceAll('&amp;', '&') ?? '';
+    if (title.isEmpty || !url.startsWith('http')) continue;
+    final abs = RegExp(r'class="c-abstract[^"]*"[^>]*>([\s\S]*?)</div>')
+        .firstMatch(block);
+    var snippet = abs == null ? '' : _xmlText(abs.group(1)!).trim();
+    if (snippet.length > 160) snippet = '${snippet.substring(0, 160)}…';
+    hits.add(SearchHit(
+      title: title,
+      source: _hostOf(url),
+      url: url,
+      snippet: snippet,
+    ));
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
 /// 必应网页版（cn.bing.com）的 HTML 结果。
 ///
 /// RSS 那条路会被 302 到 cn.bing.com、手机上还常被当成爬虫拦掉；直接解析
@@ -140,8 +252,9 @@ List<String> searchUrls(String query, {int newsLimit = 6, int webLimit = 5}) {
   final q = Uri.encodeQueryComponent(query.trim());
   return <String>[
     'https://news.google.com/rss/search?q=$q&hl=zh-CN&gl=CN&ceid=CN:zh-Hans',
-    // 用网页版而不是 RSS：RSS 会 302 到 cn.bing.com 且经常被限流，
-    // 网页版是服务端渲染好的 b_algo 块，稳定、还带摘要。
+    // 网页那一路：DDG 的 html 版排第一（必应现在从这边访问是无限 301）。
+    // 顺序有意义——先试通的那条，后面的只在前面的空手时才算失败。
+    'https://html.duckduckgo.com/html/?q=$q&kl=cn-zh',
     'https://cn.bing.com/search?q=$q&count=$webLimit&setlang=zh-CN',
   ];
 }

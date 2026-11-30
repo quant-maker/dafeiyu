@@ -177,15 +177,118 @@ void main() {
   });
 
   group('搜索地址', () {
-    test('两个来源、查询词编码正确', () {
+    test('新闻 + DDG + 必应，查询词编码正确', () {
       final urls = searchUrls('唐飞虎 离职');
-      expect(urls, hasLength(2));
+      expect(urls, hasLength(3));
       expect(urls[0], contains('news.google.com'));
-      expect(urls[1], contains('cn.bing.com'));
+      // 2026-11：必应从这台机器是无限 301，DDG 顶上第一条线
+      expect(urls[1], contains('html.duckduckgo.com'));
+      expect(urls[2], contains('cn.bing.com'));
       for (final u in urls) {
         expect(u, contains(Uri.encodeQueryComponent('唐飞虎 离职')));
         expect(() => Uri.parse(u), returnsNormally);
       }
+    });
+  });
+
+  group('DuckDuckGo HTML', () {
+    // 真页面里长这样：链接是 //duckduckgo.com/l/?uddg=<真地址> 的壳
+    const ddg = '''
+<div class="result results_links results_links_deep web-result ">
+  <div class="links_main links_deep result__body">
+    <h2 class="result__title">
+      <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Foriginal.ifeng.com%2Fc%2F8yRQ9iZjKBl&amp;rut=3864">唐飞虎宣布离职 喊话Anthropic</a>
+    </h2>
+    <a class="result__snippet" href="#">月之暗面（Kimi）开发者关系负责人唐飞虎在社交平台X发布长文。</a>
+  </div>
+</div>
+<div class="result results_links">
+  <h2 class="result__title">
+    <a rel="nofollow" class="result__a" href="https://zhuanlan.zhihu.com/p/211053129">唐飞虎离开Kimi，离职原因引发关注</a>
+  </h2>
+  <a class="result__snippet" href="#">几天前他穿着蓝白女仆装出席圆桌。</a>
+</div>
+''';
+
+    test('拆掉 uddg 壳，拿到真地址', () {
+      final hits = parseDdgHtml('唐飞虎 离职'.isEmpty ? ddg : ddg);
+      expect(hits, isNotEmpty);
+      expect(hits.first.url, 'https://original.ifeng.com/c/8yRQ9iZjKBl');
+      expect(hits.first.title, contains('唐飞虎'));
+      expect(hits.first.snippet, contains('月之暗面'));
+    });
+
+    test('没有 uddg 的普通链接原样保留', () {
+      final hits = parseDdgHtml(ddg);
+      expect(hits.length, 2);
+      expect(hits[1].url, 'https://zhuanlan.zhihu.com/p/211053129');
+      expect(hits[1].source, 'zhuanlan.zhihu.com');
+    });
+
+    test('被反爬挡住时（202 的 anomaly 页）返回空', () {
+      expect(parseDdgHtml('<html><body>Unfortunately, bots use DuckDuckGo</body></html>'),
+          isEmpty);
+      expect(parseDdgHtml(''), isEmpty);
+    });
+
+    test('limit 生效', () {
+      expect(parseDdgHtml(ddg, limit: 1).length, 1);
+    });
+  });
+
+  group('百度移动版 HTML', () {
+    const baidu = '''
+<div class="c-container result-op" mu="https://news.qq.com/rain/a/20261129A09ZAN00">
+  <div class="c-title">唐飞虎发文确认离职_腾讯新闻</div>
+  <div class="c-abstract">11月27日晚，月之暗面开发者关系负责人唐飞虎在社交平台发文。</div>
+</div>
+<div class="c-container">
+  <div class="c-title">没有真地址的结果</div>
+</div>
+''';
+
+    test('从 mu 拿真地址、c-title 拿标题、c-abstract 拿摘要', () {
+      final hits = parseBaiduHtml(baidu);
+      expect(hits, hasLength(1));
+      expect(hits.first.url, 'https://news.qq.com/rain/a/20261129A09ZAN00');
+      expect(hits.first.title, contains('唐飞虎'));
+      expect(hits.first.snippet, contains('11月27日'));
+      expect(hits.first.source, 'news.qq.com');
+    });
+
+    test('撞上「百度安全验证」就当空手，别把验证页当结果', () {
+      expect(parseBaiduHtml('<title>百度安全验证</title><div class="c-container">'), isEmpty);
+      expect(parseBaiduHtml('<div>网络不给力，请稍后重试</div>'), isEmpty);
+    });
+  });
+
+  group('Tavily（填了 key 的那条线）', () {
+    const body = '{"results":['
+        '{"title":"唐飞虎宣布离职","url":"https://original.ifeng.com/c/8yRQ9","content":"月之暗面开发者关系负责人唐飞虎发文。","score":0.9},'
+        '{"title":"没有链接的条目","url":"","content":"x"},'
+        '{"title":"唐飞虎离开Kimi","url":"https://zhuanlan.zhihu.com/p/2","content":"穿女仆装出席圆桌"}'
+        ']}';
+
+    test('标题、真地址、摘要都取出来', () {
+      final hits = parseTavilyJson(body);
+      expect(hits, hasLength(2));
+      expect(hits.first.url, 'https://original.ifeng.com/c/8yRQ9');
+      expect(hits.first.source, 'original.ifeng.com');
+      expect(hits.first.snippet, contains('月之暗面'));
+    });
+
+    test('坏 key / 坏 JSON 不炸，返回空', () {
+      expect(parseTavilyJson('{"error":"invalid api key"}'), isEmpty);
+      expect(parseTavilyJson('not json'), isEmpty);
+      expect(parseTavilyJson(''), isEmpty);
+    });
+
+    test('摘要太长会截断', () {
+      final long = 'x' * 400;
+      final hits = parseTavilyJson(
+        '{"results":[{"title":"t","url":"https://a.b/c","content":"$long"}]}',
+      );
+      expect(hits.single.snippet.length, lessThan(200));
     });
   });
 
