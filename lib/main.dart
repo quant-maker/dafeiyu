@@ -1926,10 +1926,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
           '④ footprint 把当下这一刻收进足迹——只有真的打动你、值得多年后回看的瞬间才用，'
           '普通对话不用记。宁可漏记，也不要为了记录而记录。'
-          '⑥ recall_sources 回头查你自己读过的东西：你搜过的网页、抓过的文章都在本机留了档'
-          '（标题、地址、摘要）。要引用一个具体数字或说法、却想不起出自哪篇时，先查这里——'
-          '查到就把地址给主人，查不到就说查不到，别凭印象说「我确实见过」。'
-          '搜不到东西的时候也可以换个说法塞进 search_web 的 queries 一次多试两个。'
+          '⑥ recall_sources 回头查你自己读过的东西：搜过的网页、抓过的文章、心跳里刷到的标题，'
+          '都在本机留了档（标题、地址、摘要）。要引用一个具体数字或说法、却想不起出自哪篇时，先查这里——'
+          '查到就把地址一并给主人（他点得开才算真找到），查不到就说查不到，别凭印象说「我确实见过」。'
+          '你提到刷到的某个标题时，也先去这儿把链接拿出来，别只给标题让他自己猜。'
+          '搜不到东西的时候也可以换个说法塞进 search_web 的 queries 一次多试两个；'
+          '空手的那次也会留一条「搜过什么、为什么没成」，所以别再说「档案是空的」。'
           '⑤ dsh_task 把活交给主人电脑上的 DSH 去做：跑测试、改代码、查本机文件、装东西、'
           '跑脚本——这些你在手机上做不到。主人说「让电脑跑一下」「帮我把那个改了」「装个插件」的时候就用它，'
           '任务要说清楚在哪、做什么。它可能跑好几分钟，你等着就行，结果回来再一起说，'
@@ -2443,12 +2445,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final mergedNews = <SearchHit>[];
         final mergedWeb = <SearchHit>[];
         final failed = <String>{};
+        final cooling = <({String engine, int retryInSec})>[];
         final seen = <String>{};
         final usedQueries = <String>[];
         for (final q in variants) {
           final hits = await _searchWeb(q);
           usedQueries.add(q);
           failed.addAll(hits.failed);
+          for (final c in hits.cooling) {
+            if (!cooling.any((e) => e.engine == c.engine)) cooling.add(c);
+          }
           for (final h in <SearchHit>[...hits.web, ...hits.news]) {
             final key = h.url.isNotEmpty ? h.url : h.title;
             if (!seen.add(key)) continue;
@@ -2456,18 +2462,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           }
           // 一条说法就搜到网页结果了，别再多花额度
           if (mergedWeb.length >= 5) break;
+          // 网页还是空的、而 DDG 只差几十秒就解封：等一下再换说法试。
+          // 不等的话，连着两个说法都会撞在同一段冷却里，看起来就是「全都没连上」。
+          final ddgWait = hits.cooling
+              .where((c) => c.engine == 'DuckDuckGo' && c.retryInSec > 0 && c.retryInSec <= 60)
+              .map((c) => c.retryInSec)
+              .fold<int>(0, (a, b) => a > b ? a : b);
+          if (mergedWeb.isEmpty && ddgWait > 0 && q != variants.last) {
+            if (mounted) setState(() => _activity = '等 ${ddgWait}s 再换个说法搜…');
+            await Future<void>.delayed(Duration(seconds: ddgWait + 1));
+          }
         }
-        final hits = (
-          news: mergedNews,
-          web: mergedWeb,
-          failed: failed.toList(),
-        );
         if (mounted) setState(() => _activity = '');
-        if (hits.news.isNotEmpty || hits.web.isNotEmpty) _gainSkill('research');
+        final found = mergedNews.isNotEmpty || mergedWeb.isNotEmpty;
+        if (found) _gainSkill('research');
         // 读过什么就留个档：以后她引用一个数字却想不起出处时能查回来
-        if (hits.web.isNotEmpty || hits.news.isNotEmpty) {
+        if (found) {
           unawaited(_sources.remember(<SourceNote>[
-            for (final h in <SearchHit>[...hits.web, ...hits.news])
+            for (final h in <SearchHit>[...mergedWeb, ...mergedNews])
               SourceNote(
                 title: h.title,
                 url: h.url,
@@ -2476,17 +2488,39 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 at: DateTime.now(),
               ),
           ]));
+        } else {
+          // 一笔空手也要留：不然她回头查档案是空的，只能说「我没存下来」，
+          // 看起来像她在糊弄，其实是真没记。
+          unawaited(_sources.remember(<SourceNote>[
+            SourceNote(
+              title: '搜过：${usedQueries.join(' / ')}',
+              url: '',
+              snippet: '这次没搜到东西（${failed.isEmpty ? '没连上任何一条线' : failed.join('、')}）',
+              query: usedQueries.isEmpty ? query : usedQueries.first,
+              at: DateTime.now(),
+            ),
+          ]));
         }
-        final body = formatSearchResult(query: usedQueries.join(' / '), news: hits.news, web: hits.web);
+        final body = formatSearchResult(query: usedQueries.join(' / '), news: mergedNews, web: mergedWeb);
         final notes = <String>[];
-        if (hits.failed.isNotEmpty) {
-          notes.add('这次没连上：${hits.failed.join('、')}。');
+        if (failed.isNotEmpty) {
+          notes.add('这次没连上：${failed.join('、')}。');
         }
-        if (hits.web.isEmpty && hits.news.isNotEmpty) {
+        if (cooling.isNotEmpty) {
+          final parts = cooling.map((c) {
+            final mins = (c.retryInSec / 60).ceil();
+            return mins <= 1
+                ? '${c.engine}还要 ${c.retryInSec} 秒'
+                : '${c.engine}还要 $mins 分钟';
+          }).join('、');
+          notes.add('在缓一缓、这次没去撞的：$parts。'
+              '过一会儿再搜同一个词就有机会，现在别硬撞。');
+        }
+        if (mergedWeb.isEmpty && mergedNews.isNotEmpty) {
           notes.add('只有新闻那条线回来了，网页搜索是空的——'
               '别把这些新闻说成「我找到那个帖子」；说清楚你只看到新闻。');
         }
-        if (hits.web.isEmpty && hits.news.isEmpty) {
+        if (mergedWeb.isEmpty && mergedNews.isEmpty) {
           notes.add('两条线都空着：直接跟主人说这次没搜到，'
               '问他要个链接，或者让他换个说法；你要是已经有地址，fetch_url 读网页还是通的。'
               '别编，也别反复搜同一句。'
@@ -2500,6 +2534,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         return '搜索没成功（$e）。别装作查过，直接说你现在查不到。';
       }
     }
+
     if (name == 'recall_sources') {
       final q = (args['query'] ?? '').toString().trim();
       if (_sources.length == 0) {
@@ -2664,8 +2699,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// 现在的顺序：填了搜索 key 就走 Tavily（稳）；没填就抓结果页——
   /// DuckDuckGo 第一、百度第二、必应垫底（2026-11 起必应在这台机器上是无限 301）。
   /// Google News 一直跟着当加料。哪条线断了要如实回执，不然她会替失败编理由。
-  Future<({List<SearchHit> news, List<SearchHit> web, List<String> failed})>
-      _searchWeb(String query) async {
+  Future<({
+    List<SearchHit> news,
+    List<SearchHit> web,
+    List<String> failed,
+    List<({String engine, int retryInSec})> cooling,
+  })> _searchWeb(String query) async {
     if (kIsWeb) {
       final url = '${Uri.base.origin}/search?q=${Uri.encodeQueryComponent(query)}';
       final key = (_settings?.searchKey ?? '').trim();
@@ -2685,6 +2724,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         news: parse(data['news']),
         web: onlyRelevant(parse(data['web']), query),
         failed: ((data['failed'] as List?) ?? const <dynamic>[]).map((e) => '$e').toList(),
+        cooling: <({String engine, int retryInSec})>[
+          for (final c in (data['cooling'] as List?) ?? const <dynamic>[])
+            if (c is Map)
+              (
+                engine: '${c['engine'] ?? ''}',
+                retryInSec: (c['retryInSec'] as num?)?.toInt() ?? 0,
+              ),
+        ],
       );
     }
 
@@ -2736,6 +2783,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               news: newsHtml == null ? const <SearchHit>[] : parseGoogleNewsRss(newsHtml),
               web: web,
               failed: const <String>[],
+              cooling: const <({String engine, int retryInSec})>[],
             );
           }
         }
@@ -2751,8 +2799,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final news = newsHtml == null ? const <SearchHit>[] : parseGoogleNewsRss(newsHtml);
 
     var web = const <SearchHit>[];
+    final cooling = <({String engine, int retryInSec})>[];
     if (_engineCooling('duckduckgo')) {
-      failed.add('DuckDuckGo（刚才被限流过，先放过它）');
+      cooling.add((engine: 'DuckDuckGo', retryInSec: _coolRemaining('duckduckgo')));
     } else {
       final ddg = await grab(urls[1], ua: browserUa);
       if (ddg != null) web = onlyRelevant(parseDdgHtml(ddg), query);
@@ -2767,8 +2816,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (baidu != null) web = onlyRelevant(parseBaiduHtml(baidu), query);
       if (web.isEmpty) {
         _coolEngine('baidu');
-        failed.add('百度');
+        failed.add('百度（安全验证）');
       }
+    } else if (web.isEmpty && _engineCooling('baidu')) {
+      cooling.add((engine: '百度', retryInSec: _coolRemaining('baidu')));
     }
     if (web.isEmpty && !_engineCooling('bing')) {
       final bing = await grab(urls.last, ua: browserUa);
@@ -2777,20 +2828,39 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _coolEngine('bing');
         failed.add('必应（一直 301，这会儿是真进不去）');
       }
+    } else if (web.isEmpty && _engineCooling('bing')) {
+      cooling.add((engine: '必应', retryInSec: _coolRemaining('bing')));
     }
-    return (news: news, web: web, failed: failed);
+    return (news: news, web: web, failed: failed, cooling: cooling);
   }
 
-  /// 被挡过的引擎，十分钟内不再去撞——每撞一次只是把同样的失败再演一遍。
+  /// 被挡过的引擎，缓一会儿再去撞。时长是实测量出来的，不是一刀切：
+  /// DuckDuckGo 45 秒就恢复（之前给 10 分钟，等于她十分钟内的搜索全废）；
+  /// 百度这个出口基本常驻「安全验证」；必应长期 301。
   final Map<String, DateTime> _engineBlockedUntil = <String, DateTime>{};
+
+  static const Map<String, Duration> _engineCooldown = <String, Duration>{
+    'duckduckgo': Duration(seconds: 45),
+    'baidu': Duration(minutes: 30),
+    'bing': Duration(minutes: 60),
+  };
 
   bool _engineCooling(String engine) {
     final until = _engineBlockedUntil[engine];
     return until != null && DateTime.now().isBefore(until);
   }
 
+  int _coolRemaining(String engine) {
+    final until = _engineBlockedUntil[engine];
+    if (until == null) return 0;
+    final secs = until.difference(DateTime.now()).inSeconds;
+    return secs > 0 ? secs : 0;
+  }
+
   void _coolEngine(String engine) {
-    _engineBlockedUntil[engine] = DateTime.now().add(const Duration(minutes: 10));
+    _engineBlockedUntil[engine] = DateTime.now().add(
+      _engineCooldown[engine] ?? const Duration(minutes: 5),
+    );
   }
 
   Future<String> _fetchPage(String url) async {
@@ -2939,6 +3009,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (item.author.isNotEmpty) {
           _heart.seeVoice(item.source, item.author, now);
         }
+      }
+      // 她刷到的标题也留档：她说过「那封信我还留着，只瞄见标题」——
+      // 那些标题本来就带链接，别让她下次只能空口说「我见过」。
+      if (fresh.isNotEmpty) {
+        unawaited(_sources.remember(<SourceNote>[
+          for (final item in fresh)
+            SourceNote(
+              title: item.title,
+              url: item.url,
+              snippet: '${item.source} ${item.author}'.trim(),
+              query: '（我自己刷到的）',
+              at: item.at,
+            ),
+        ]));
       }
       _heart.lastBrowseAt = now;
     } catch (e) {

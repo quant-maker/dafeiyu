@@ -99,6 +99,29 @@ void main() {
       expect(log.items.first.title, '第 299 条');
     });
 
+    test('空手的那次也留档：能查到「我搜过什么、为什么没成」', () async {
+      final log = SourceLog.empty();
+      await log.remember(<SourceNote>[
+        note('搜过：算力信用 次贷 16.9%', '这次没搜到东西（DuckDuckGo、百度（安全验证））',
+            query: '算力信用 次贷 16.9%'),
+      ]);
+      final hits = log.find('算力信用');
+      expect(hits, hasLength(1));
+      expect(hits.single.snippet, contains('没搜到'));
+      expect(log.find('16.9%'), isNotEmpty);
+    });
+
+    test('心跳刷到的标题也查得到，而且带链接', () async {
+      final log = SourceLog.empty();
+      await log.remember(<SourceNote>[
+        note('整个周末，硅谷都在刷屏这封信', '华尔街见闻',
+            url: 'https://wallstreetcn.com/articles/3750000', query: '（我自己刷到的）'),
+      ]);
+      final hit = log.find('硅谷 刷屏').single;
+      expect(hit.url, contains('wallstreetcn.com'));
+      expect(hit.query, '（我自己刷到的）');
+    });
+
     test('给她的那行带日期和地址', () {
       final n = note('标题在这', '摘要', url: 'https://d.com/z',
           at: DateTime(2026, 11, 5, 9, 7));

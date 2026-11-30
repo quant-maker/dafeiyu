@@ -536,9 +536,18 @@ function parseWeb(xml, query, limit = 5) {
   return hits
 }
 
-// 每台机器对每个引擎的好日子大概只有一次：被挡过就冷静十分钟，别拿它当失败去刷屏。
+// 每个引擎的「耐心」不一样，这是实测量的，不是拍的：
+//   DuckDuckGo 被挡后约 45 秒就恢复（连测 45/60/90 秒都是 200 十连条）
+//   百度 现在这个出口基本是常驻「安全验证」，给它长一点的冷却，别老去撞
+//   必应 无限 301，短期不会好，给最长的冷却
+// 一刀切十分钟是 v0.22 的错误：一次搜索之后她十分钟内的所有搜索都会是空的。
+const ENGINE_COOLDOWN_MS = {
+  duckduckgo: 45 * 1000,
+  baidu: 30 * 60 * 1000,
+  bing: 60 * 60 * 1000,
+}
+const ENGINE_LABEL = { duckduckgo: 'DuckDuckGo', baidu: '百度', bing: '必应' }
 const engineBlockedUntil = new Map()
-const ENGINE_COOLDOWN_MS = 10 * 60 * 1000
 
 function engineCooling(name) {
   const until = engineBlockedUntil.get(name) || 0
@@ -546,7 +555,12 @@ function engineCooling(name) {
 }
 
 function coolEngine(name) {
-  engineBlockedUntil.set(name, Date.now() + ENGINE_COOLDOWN_MS)
+  engineBlockedUntil.set(name, Date.now() + (ENGINE_COOLDOWN_MS[name] || 60_000))
+}
+
+/** 还要等多少秒（向上取整），没在冷却就是 0。 */
+function coolRemaining(name) {
+  return Math.max(0, Math.ceil(((engineBlockedUntil.get(name) || 0) - Date.now()) / 1000))
 }
 
 // Tavily：填了 key 才有的一条稳一点的线。
@@ -609,6 +623,7 @@ async function searchWeb(req, res) {
   )
   const news = parseNews(newsXml)
   const failed = []
+  const cooling = []
   if (!newsXml) failed.push('Google News')
 
   // 网页那一路：DDG 最好但只给一次，百度次之，必应现在已经从这边跳不回来了。
@@ -624,15 +639,17 @@ async function searchWeb(req, res) {
       failed.push('DuckDuckGo')
     }
   } else {
-    failed.push('DuckDuckGo（刚才被限流过，先放过它）')
+    cooling.push({ engine: ENGINE_LABEL.duckduckgo, retryInSec: coolRemaining('duckduckgo') })
   }
   if (!web.length && !engineCooling('baidu')) {
     const baiduHtml = await grabHtml(`https://m.baidu.com/s?word=${enc}`, { browser: true })
     web = parseBaiduHtml(baiduHtml, q)
     if (!web.length) {
       coolEngine('baidu')
-      failed.push('百度')
+      failed.push('百度（安全验证）')
     }
+  } else if (!web.length && engineCooling('baidu')) {
+    cooling.push({ engine: ENGINE_LABEL.baidu, retryInSec: coolRemaining('baidu') })
   }
   if (!web.length && !engineCooling('bing')) {
     const bingHtml = await grabHtml(
@@ -644,8 +661,26 @@ async function searchWeb(req, res) {
       coolEngine('bing')
       failed.push('必应（一直 301，这会儿是真进不去）')
     }
+  } else if (!web.length && engineCooling('bing')) {
+    cooling.push({ engine: ENGINE_LABEL.bing, retryInSec: coolRemaining('bing') })
   }
-  const payload = { news, web, failed }
+  if (!web.length && cooling.length && cooling.every((c) => c.retryInSec > 0)) {
+    const soonest = cooling
+      .filter((c) => /DuckDuckGo/.test(c.engine) && c.retryInSec <= 60)
+      .sort((a, b) => a.retryInSec - b.retryInSec)[0]
+    if (soonest) {
+      const ddgHtml = await grabHtml(
+        `https://html.duckduckgo.com/html/?q=${enc}&kl=cn-zh`,
+        { browser: true },
+      )
+      web = parseDdgHtml(ddgHtml, q)
+      if (web.length) {
+        engineBlockedUntil.delete('duckduckgo')
+        cooling.length = 0
+      }
+    }
+  }
+  const payload = { news, web, failed, cooling }
   if (news.length || web.length) searchCache.set(q, { at: Date.now(), payload })
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(payload))
