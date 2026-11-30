@@ -111,13 +111,25 @@ class AcpClient {
   }
 
   stop() {
-    try {
-      this.child?.kill()
-    } catch {
-      /* 已经走了 */
-    }
+    const child = this.child
     this.child = null
     this.ready = false
+    if (!child) return
+    // Windows 上 child.kill() 只杀 cmd.exe 那层壳，dsh 本体和它起的命令还在跑。
+    // 所以整棵树一起收：taskkill /T /F。
+    try {
+      if (process.platform === 'win32' && child.pid) {
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+      } else {
+        child.kill('SIGKILL')
+      }
+    } catch {
+      try {
+        child.kill()
+      } catch {
+        /* 已经走了 */
+      }
+    }
   }
 }
 
@@ -127,6 +139,12 @@ class AcpClient {
  * @param {(req,res)=>boolean} routeMount 由 server.mjs 提供的挂载助手
  */
 export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
+  // 一件「小事」该有的时间预算。手机/网页上叫停必须真的停。
+  const TASK_BUDGET_MS = 4 * 60_000
+  const HARD_CANCEL_MS = 20_000
+  // 收工后留几秒让它把话说完，然后连子进程一起收掉
+  const REAP_DELAY_MS = 8_000
+
   const state = {
     autoApprove: false,
     seq: 0,
@@ -201,7 +219,19 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
   }
 
   client.onExit = (code) => {
-    if (state.busy) fail(`dsh 中途退出了（code ${code}）。任务没跑完。`)
+    if (!state.busy) return
+    if (pendingCancel) {
+      pendingCancel = false
+      const task = state.current
+      if (task) {
+        task.live = false
+        task.stopped = true
+      }
+      push('note', { text: '这一单被我停了。' })
+      state.busy = false
+      return
+    }
+    fail(`dsh 中途退出了（code ${code}）。任务没跑完。`)
   }
 
   client.onNotification = (msg) => {
@@ -280,6 +310,23 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
     }
   }
 
+  let reapTimer = null
+  // 这次收场是叫停引起的：别把「退出了」当成错误去吓主人
+  let pendingCancel = false
+
+  /** 一单干完就把子进程收掉，别让它把后台任务继续挂着。 */
+  function scheduleReap() {
+    if (reapTimer) clearTimeout(reapTimer)
+    reapTimer = setTimeout(() => {
+      reapTimer = null
+      if (state.busy || !client.child) return
+      client.stop()
+      state.ready = false
+      push('note', { text: '这一单收工，我把它连后台进程一起收了。' })
+    }, REAP_DELAY_MS)
+    reapTimer.unref?.()
+  }
+
   async function ensureReady() {
     if (state.ready && state.busy) return
     if (!state.ready && !client.child) {
@@ -302,6 +349,8 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
     state.busy = true
     const task = {
       taskId: `t${Date.now().toString(36)}`,
+      budgetMs: Math.max(30_000, Number(opts.budgetMs) || TASK_BUDGET_MS),
+      timedOut: false,
       prompt,
       cwd: workdir,
       startedAt: new Date().toISOString(),
@@ -331,18 +380,45 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
             push('note', { text: `模型没切成 ${wantedModel}，用默认的继续（${e.message}）` })
           }
         }
-        const result = await client.request('session/prompt', {
-          sessionId: session.sessionId,
-          prompt: [{ type: 'text', text: prompt }],
-        }, 30 * 60_000)
+        // 上限：主人只是让它跑一件小事，不该占着一台电脑半小时。
+        const budgetMs = Math.max(30_000, Number(opts.budgetMs) || TASK_BUDGET_MS)
+        let fired = false
+        const watchdog = setTimeout(() => {
+          fired = true
+          task.timedOut = true
+          push('note', { text: `到 ${Math.round(budgetMs / 60000)} 分钟了，我给它踩了刹车` })
+          cancel()
+        }, budgetMs)
+        watchdog.unref?.()
+        let result
+        try {
+          result = await client.request('session/prompt', {
+            sessionId: session.sessionId,
+            prompt: [{ type: 'text', text: prompt }],
+          }, budgetMs + 60_000)
+        } finally {
+          clearTimeout(watchdog)
+        }
+        if (fired) {
+          task.timedOut = true
+          task.live = false
+          push('done', { taskId: task.taskId, stopReason: 'timeout' })
+          return
+        }
         task.stopReason = result?.stopReason || 'end_turn'
         task.live = false
         push('done', { taskId: task.taskId, stopReason: task.stopReason })
       } catch (e) {
         task.live = false
-        fail(e.message || String(e))
+        // 是我们自己踩的刹车：别把「退出了」当失败报给主人看
+        if (task.timedOut || task.stopped) {
+          push('done', { taskId: task.taskId, stopReason: 'timeout' })
+        } else {
+          fail(e.message || String(e))
+        }
       } finally {
         state.busy = false
+        scheduleReap()
       }
     })()
 
@@ -364,11 +440,18 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
     return normalized
   }
 
+  /**
+   * 叫停。dsh 的 ACP 没有 session/cancel（实测回 "Method not found"），
+   * 所以只有一条路真的有效：把子进程树掐掉。掐掉之后那一单的 prompt 请求会
+   * 以「退出了」结束，正好收场。
+   */
   function cancel() {
     const task = state.current
-    if (!task?.sessionId) return { cancelled: false }
-    client.request('session/cancel', { sessionId: task.sessionId }).catch((e) => push('note', { text: e.message }))
-    push('note', { text: '已叫停，等她收尾…' })
+    if (!task) return { cancelled: false }
+    client.stop()
+    state.ready = false
+    pendingCancel = true
+    push('note', { text: '已经叫停，进程一并收掉了。' })
     return { cancelled: true, taskId: task.taskId }
   }
 
@@ -418,7 +501,11 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
                   model: String(rawProvider.model || '').trim(),
                 }
               : null
-            const task = await startTask(prompt, { cwd: ctx.body?.cwd, provider })
+            const task = await startTask(prompt, {
+              cwd: ctx.body?.cwd,
+              provider,
+              budgetMs: ctx.body?.budgetMs,
+            })
             ctx.json({ taskId: task.taskId, cwd: task.cwd, seq: state.seq })
           } catch (e) {
             ctx.json({ error: e.message, code: e.code || '' }, e.code === 'busy' ? 409 : 400)

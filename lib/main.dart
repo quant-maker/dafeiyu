@@ -1681,7 +1681,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         'description': '把一件事交给主人电脑上的 DSH（编码代理）去做。它跑在那台电脑上，有真实的终端、'
             '文件读写和插件，能跑测试、改代码、查本机文件、装依赖、跑脚本——这些你在手机上做不到。'
             '任务要说清楚：在哪（目录）、做什么、做完怎么算成功。'
-            '它可能跑几分钟；你等着的这段时间不用说话，结果回来再一起说。',
+            '规矩（很重要）：① 只有主人明确开口让你用电脑时才派，你自己心里说「那我试试」不算，'
+            '先问一句「要动你电脑吗」；② 一次只派一件小事（一条命令、读一个文件、查一个数），'
+            '别让它编译、批量下载、跑一整套测试——那是在拿主人的风扇换时间；'
+            '③ 最多跑四分钟，到点会被叫停。'
+            '你等着的这段时间不用说话，结果回来再一起说。',
         'parameters': {
           'type': 'object',
           'properties': {
@@ -1933,9 +1937,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '搜不到东西的时候也可以换个说法塞进 search_web 的 queries 一次多试两个；'
           '空手的那次也会留一条「搜过什么、为什么没成」，所以别再说「档案是空的」。'
           '⑤ dsh_task 把活交给主人电脑上的 DSH 去做：跑测试、改代码、查本机文件、装东西、'
-          '跑脚本——这些你在手机上做不到。主人说「让电脑跑一下」「帮我把那个改了」「装个插件」的时候就用它，'
-          '任务要说清楚在哪、做什么。它可能跑好几分钟，你等着就行，结果回来再一起说，'
-          '没干成就老实说卡在哪。'
+          '跑脚本——这些你在手机上做不到。用它的前提是主人明确开口：「让电脑跑一下」「帮我把那个改了」'
+          '「装个插件」。你自己在句子里说「那我试试」「拿它试手」不算授权——先问一句「要动你电脑吗」，'
+          '他答应了再派。派出去的一律是小活：一条命令、读一个文件、查一个数；'
+          '别让它编译、批量下载、跑一整套测试，那是拿他的风扇换时间。最多跑四分钟，到点我会叫停。'
+          '它干着的时候别催、也别重复派；结果回来再一起说，没干成就老实说卡在哪。'
           '抓到内容后用自己的话答，别整段照抄。',
     ].where((x) => x.isNotEmpty).join('\n\n');
   }
@@ -2594,6 +2600,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  /// 交给电脑的活最多跑这么久（毫秒）。4 分钟：够一条命令、一次读文件；
+  /// 再长就是在拿主人的风扇换时间了。
+  static const int _dshBudgetMs = 4 * 60 * 1000;
+
   /// 把一件活交给电脑上的 DSH，等它干完，把结果收成一段话还给她。
   ///
   /// 这里不假手于界面：派活、盯事件、按策略答审批、超时收场，全在一次调用里
@@ -2629,10 +2639,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               'apiKey': s.apiKey.trim(),
               'model': s.model.trim(),
             };
-      await client.submit(task, cwd: cwd, provider: provider);
+      // 交代清楚：短任务、前台跑、别留后台进程。ACP 那头的代理很爱把长命令丢进后台
+      // 再回来交差——人走了、机器还在转，风扇就是这么一直响的。
+      final brief = '$task\n\n'
+          '（给执行方的说明：这是一次短任务，最多四分钟。别起后台任务、别开长驻进程、别装东西；'
+          '命令一律前台跑完再回话。做不完就说做到哪儿。）';
+      await client.submit(brief, cwd: cwd, provider: provider, budgetMs: _dshBudgetMs);
 
-      // 8 分钟是「她还能圆场」的上限；超过就如实说还在干，别假装有结果
-      final deadline = DateTime.now().add(const Duration(minutes: 8));
+      // 4 分钟：够它跑一条命令、读一个文件；再长就该叫停了，
+      // 不然电脑在那边一直转，风扇声比答案先到。
+      final deadline = DateTime.now().add(Duration(milliseconds: _dshBudgetMs + 20000));
       while (DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 1200));
         final page = await client.events(cursor);
@@ -2677,7 +2693,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         pendingApproval: pendingApproval,
       );
       if (timedOut) {
-        return '电脑上那件事还在干（已经 ${(seconds / 60).ceil()} 分钟了，我等到 8 分钟先收手）。'
+        // 光撒手不行——它会在电脑上继续跑。明确叫停，桥那边收到就收尾。
+        try {
+          await client.cancel();
+        } on ToolboxError {
+          /* 停不下来也至少问过了 */
+        }
+        return '电脑上那件事超时了（${(seconds / 60).ceil()} 分钟），我已经叫停——'
+            '别让它继续占着主人的电脑。'
             '它动过：${report.tools.isEmpty ? '还没开始动手' : report.tools.join('、')}。'
             '跟主人说一声还在跑，等会儿再问结果。';
       }

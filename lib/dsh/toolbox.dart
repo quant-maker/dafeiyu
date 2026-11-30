@@ -60,6 +60,7 @@ class ToolboxClient {
     String prompt, {
     String? cwd,
     Map<String, String>? provider,
+    int? budgetMs,
   }) async {
     final body = await _decode(
       _http.post(
@@ -70,6 +71,8 @@ class ToolboxClient {
           if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
           // 让电脑上的 DSH 直接借用主人这边的网关/模型，不用他再去配环境变量
           if (provider != null && provider.isNotEmpty) 'provider': provider,
+          // 时间预算：到点桥那边会自己踩刹车，不用等我们撒手
+          if (budgetMs != null && budgetMs > 0) 'budgetMs': budgetMs,
         }),
       ),
       'task',
