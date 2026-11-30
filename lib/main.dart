@@ -164,9 +164,12 @@ class Settings {
   String sceneImage;
   String comfyUrl;
 
-  /// 电脑上的工具箱（server.mjs 的 /toolbox/dsh）。空 = 没配，不显示指挥台。
+  /// 电脑上的工具箱（server.mjs 的 /toolbox/dsh）。空 = 没配，她也不能把活交过去。
   String toolboxUrl;
   String toolboxToken;
+
+  /// DSH 想在目录外面动手时，自动放行还是拦住。默认拦——那是提权请求。
+  bool toolboxAutoApprove;
   String comfyWorkflow;
   String comfyWorkflowRemoveBg;
   String comfyWorkflowEdit;
@@ -206,6 +209,7 @@ class Settings {
     this.comfyUrl = 'http://192.168.1.10:8188',
     this.toolboxUrl = '',
     this.toolboxToken = '',
+    this.toolboxAutoApprove = false,
     // Ship a working default so 画画 isn't dead on first run; settings can
     // switch to Z-Image Turbo (or paste a custom JSON) at any time.
     this.comfyWorkflow = kComfySdTurboWorkflow,
@@ -275,6 +279,7 @@ class Settings {
       comfyUrl: pick(j['comfyUrl'] as String?, 'http://192.168.1.10:8188'),
       toolboxUrl: (j['toolboxUrl'] ?? '') as String? ?? '',
       toolboxToken: (j['toolboxToken'] ?? '') as String? ?? '',
+      toolboxAutoApprove: j['toolboxAutoApprove'] as bool? ?? false,
       comfyWorkflow: comfyWorkflowUpgrade(
         (j['comfyWorkflow'] as String? ?? '').trim().isEmpty
             ? kComfySdTurboWorkflow
@@ -334,6 +339,7 @@ class Settings {
         'comfyUrl': comfyUrl,
         'toolboxUrl': toolboxUrl,
         'toolboxToken': toolboxToken,
+        'toolboxAutoApprove': toolboxAutoApprove,
         'comfyWorkflow': comfyWorkflow,
         'comfyWorkflowRemoveBg': comfyWorkflowRemoveBg,
         'comfyWorkflowEdit': comfyWorkflowEdit,
@@ -1601,6 +1607,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     {
       'type': 'function',
       'function': {
+        'name': 'dsh_task',
+        'description': '把一件事交给主人电脑上的 DSH（编码代理）去做。它跑在那台电脑上，有真实的终端、'
+            '文件读写和插件，能跑测试、改代码、查本机文件、装依赖、跑脚本——这些你在手机上做不到。'
+            '任务要说清楚：在哪（目录）、做什么、做完怎么算成功。'
+            '它可能跑几分钟；你等着的这段时间不用说话，结果回来再一起说。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'task': {'type': 'string', 'description': '交给它的任务，具体一点，例如：在 dafeiyu 目录跑 flutter test，告诉我哪些用例挂了'},
+            'cwd': {'type': 'string', 'description': '在哪个目录干活（可选，默认主人设的那个）'},
+          },
+          'required': ['task'],
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
         'name': 'fetch_url',
         'description': '抓取一个网页的正文文字，用于回答需要上网查资料的问题。只接受 http/https 链接。',
         'parameters': {
@@ -1832,6 +1856,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
           '④ footprint 把当下这一刻收进足迹——只有真的打动你、值得多年后回看的瞬间才用，'
           '普通对话不用记。宁可漏记，也不要为了记录而记录。'
+          '⑤ dsh_task 把活交给主人电脑上的 DSH 去做：跑测试、改代码、查本机文件、装东西、'
+          '跑脚本——这些你在手机上做不到。主人说「让电脑跑一下」「帮我把那个改了」「装个插件」的时候就用它，'
+          '任务要说清楚在哪、做什么。它可能跑好几分钟，你等着就行，结果回来再一起说，'
+          '没干成就老实说卡在哪。'
           '抓到内容后用自己的话答，别整段照抄。',
     ].where((x) => x.isNotEmpty).join('\n\n');
   }
@@ -2341,6 +2369,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         return '搜索没成功（$e）。别装作查过，直接说你现在查不到。';
       }
     }
+    if (name == 'dsh_task') {
+      final task = (args['task'] ?? '').toString().trim();
+      if (task.isEmpty) return '要它干什么？说具体点';
+      return _runDshTask(task, (args['cwd'] ?? '').toString().trim());
+    }
     if (name != 'fetch_url') return '未知工具：$name';
     final url = (args['url'] ?? '').toString().trim();
     if (!url.startsWith('http://') && !url.startsWith('https://')) return '只支持 http/https 链接';
@@ -2353,6 +2386,96 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) setState(() => _activity = '');
       return '抓取失败：$e';
+    }
+  }
+
+  /// 把一件活交给电脑上的 DSH，等它干完，把结果收成一段话还给她。
+  ///
+  /// 这里不假手于界面：派活、盯事件、按策略答审批、超时收场，全在一次调用里
+  /// 完成。她只看到「干完了 / 没干成」和结果，看不到那台电脑的流水账。
+  Future<String> _runDshTask(String task, String cwd) async {
+    final s = _settings;
+    if (s == null) return '还没配置好，先别接这活儿。';
+    if (s.toolboxUrl.trim().isEmpty) {
+      return '电脑上的工具箱没配（设置 → 指挥台），现在没法把活交给 DSH。'
+          '跟主人说一声，让他把地址填上。';
+    }
+    final client = ToolboxClient(baseUrl: s.toolboxUrl, token: s.toolboxToken);
+    final started = DateTime.now();
+    final collected = <DshEvent>[];
+    var cursor = 0;
+    var problem = '';
+    var pendingApproval = '';
+    try {
+      if (mounted) setState(() => _activity = '正在叫电脑上的 DSH…');
+      try {
+        await client.setAutoApprove(s.toolboxAutoApprove);
+      } on ToolboxError {
+        // 老版本桥没有这个端点，不致命：审批会落到 pending 里，下面按拒绝处理
+      }
+      cursor = (await client.state()).cursor;
+      await client.submit(task, cwd: cwd);
+
+      // 8 分钟是「她还能圆场」的上限；超过就如实说还在干，别假装有结果
+      final deadline = DateTime.now().add(const Duration(minutes: 8));
+      while (DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        final page = await client.events(cursor);
+        cursor = page.cursor;
+        collected.addAll(page.events);
+        // 电脑上正在干嘛，让她头顶那行活得有信息
+        final lastTool = collected.lastWhere(
+          (e) => e.kind == DshEventKind.tool,
+          orElse: () => const DshEvent(seq: 0, kind: DshEventKind.other),
+        );
+        if (mounted && lastTool.title.isNotEmpty && !page.busy) {
+          setState(() => _activity = '电脑上：${lastTool.title}');
+        } else if (mounted && lastTool.title.isNotEmpty) {
+          setState(() => _activity = '电脑上：${lastTool.title}…');
+        }
+        for (final e in page.events) {
+          if (e.kind == DshEventKind.permission) {
+            // 默认拦：那是它想动到 FEIYU_DSH_ROOT 外面的请求，得主人自己说了算
+            pendingApproval = e.permission?.title ?? e.title;
+            final reject = e.permission?.rejectId;
+            if (reject != null) {
+              try {
+                await client.answer(e.permission!.requestId, reject);
+              } on ToolboxError {
+                /* 过期了就算了 */
+              }
+            }
+          }
+          if (e.kind == DshEventKind.error) problem = e.text;
+        }
+        final finished = collected.any((e) => e.kind == DshEventKind.done || e.kind == DshEventKind.error);
+        if (finished && !page.busy) break;
+      }
+      if (mounted) setState(() => _activity = '');
+
+      final seconds = DateTime.now().difference(started).inSeconds;
+      final timedOut = !collected.any((e) => e.kind == DshEventKind.done || e.kind == DshEventKind.error);
+      final report = DshRunReport.fromEvents(
+        collected,
+        seconds: seconds,
+        problem: problem,
+        pendingApproval: pendingApproval,
+      );
+      if (timedOut) {
+        return '电脑上那件事还在干（已经 ${(seconds / 60).ceil()} 分钟了，我等到 8 分钟先收手）。'
+            '它动过：${report.tools.isEmpty ? '还没开始动手' : report.tools.join('、')}。'
+            '跟主人说一声还在跑，等会儿再问结果。';
+      }
+      return report.forModel();
+    } on ToolboxError catch (e) {
+      if (mounted) setState(() => _activity = '');
+      return '没连上电脑上的工具箱：${e.message}。'
+          '别编结果，直接跟主人说这条线现在不通。';
+    } catch (e) {
+      if (mounted) setState(() => _activity = '');
+      return '交给电脑这件事出了岔子（$e）。别编结果，跟主人说清楚。';
+    } finally {
+      client.close();
     }
   }
 
@@ -3683,19 +3806,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return ComfyConfig(baseUrl: s.comfyUrl, workflowJson: s.comfyWorkflow);
   }
 
-  /// 指挥台：手机派活给电脑上的 DSH。没配地址就不显示入口。
-  Future<void> _openConsole() async {
-    final s = _settings;
-    if (s == null) return;
-    if (s.toolboxUrl.trim().isEmpty) {
-      await _openSettings(focusToolbox: true);
-      return;
-    }
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => DshConsolePage(baseUrl: s.toolboxUrl, token: s.toolboxToken),
-    ));
-  }
-
   /// Keep the little dot on the draw button honest.
   Future<void> _checkComfyState() async {
     final s = _settings;
@@ -3810,7 +3920,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           avatarBase64: _settings?.avatar,
           onFootprints: _openFootprints,
           onComfy: _openComfy,
-          onConsole: (_settings?.toolboxUrl.trim().isNotEmpty ?? false) ? _openConsole : null,
+          // 指挥台不再占主界面一个键：活由她自己决定接不接，主人在聊天里看着就行。
           comfyOnline: _comfyOnline,
           onNewChat: () => unawaited(_clear()),
           onSettings: _openSettings,
@@ -4073,6 +4183,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _comfyUrl;
   late final TextEditingController _toolboxUrl;
   late final TextEditingController _toolboxToken;
+  bool _toolboxAutoApprove = false;
   String _toolboxStatus = '';
   bool _toolboxTesting = false;
   late final TextEditingController _comfyWorkflow;
@@ -4132,6 +4243,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _comfyUrl = TextEditingController(text: widget.initial.comfyUrl);
     _toolboxUrl = TextEditingController(text: widget.initial.toolboxUrl);
     _toolboxToken = TextEditingController(text: widget.initial.toolboxToken);
+    _toolboxAutoApprove = widget.initial.toolboxAutoApprove;
     _comfyWorkflow = TextEditingController(text: widget.initial.comfyWorkflow);
     _comfyRemoveBg = TextEditingController(text: widget.initial.comfyWorkflowRemoveBg);
     _comfyEdit = TextEditingController(text: widget.initial.comfyWorkflowEdit);
@@ -4384,6 +4496,7 @@ class _SettingsPageState extends State<SettingsPage> {
       comfyWorkflowEdit: _comfyEdit.text,
       toolboxUrl: _toolboxUrl.text.trim(),
       toolboxToken: _toolboxToken.text.trim(),
+      toolboxAutoApprove: _toolboxAutoApprove,
     );
   }
 
@@ -5778,10 +5891,40 @@ class _SettingsPageState extends State<SettingsPage> {
                     message: _toolboxStatus,
                   ),
                 ),
+              SettingsRow(
+                label: '它想提权时自动放行',
+                child: Switch(
+                  key: const ValueKey('settings-toolbox-auto'),
+                  value: _toolboxAutoApprove,
+                  onChanged: (v) => setState(() => _toolboxAutoApprove = v),
+                ),
+              ),
               Text(
-                '配好之后主界面上会出现一个终端按钮：在那里给电脑上的 DSH 派活，'
-                '它调工具、跑命令、改文件都会实时出现在手机上，要动手前还会问你要不要放行。',
+                '关着（默认）：DSH 想在工具箱目录外面动手时会被拦下来，她会如实告诉你卡在哪。'
+                '开着：它自己放行——省事，也意味着那条线没有第二道门。',
                 style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '配好之后不用再开别的页面：直接在聊天里说「让电脑跑一下测试」这类话，'
+                '她自己决定要不要把活交过去。想偷看它具体在干什么，再点下面这个。',
+                style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('settings-toolbox-console'),
+                  onPressed: _toolboxUrl.text.trim().isEmpty
+                      ? null
+                      : () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => DshConsolePage(
+                              baseUrl: _toolboxUrl.text.trim(),
+                              token: _toolboxToken.text.trim(),
+                            ),
+                          )),
+                  icon: const Icon(Icons.terminal_rounded, size: 16),
+                  label: const Text('打开指挥台（看它干活的细节）', style: TextStyle(fontSize: 12)),
+                ),
               ),
             ],
           ),

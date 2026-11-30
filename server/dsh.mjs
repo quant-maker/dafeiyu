@@ -128,6 +128,7 @@ class AcpClient {
  */
 export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
   const state = {
+    autoApprove: false,
     seq: 0,
     events: [],
     tasks: new Map(), // taskId -> {taskId, sessionId, prompt, startedAt, live, stopReason}
@@ -219,6 +220,12 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
         detail: params.toolCall?.rawInput ? JSON.stringify(params.toolCall.rawInput).slice(0, 800) : '',
         options: options.map((o) => ({ optionId: o.optionId, name: o.name || '', kind: o.kind || '' })),
         at: Date.now(),
+      }
+      if (state.autoApprove) {
+        const allow = options.find((o) => /allow/.test(o.kind || '')) || options[0]
+        client.reply(msg.id, { outcome: { outcome: 'selected', optionId: allow?.optionId } })
+        push('permission_answer', { requestId: msg.id, optionId: allow?.optionId || '', name: allow?.name || '' })
+        return
       }
       state.pendingPermissions.set(msg.id, record)
       push('permission', record)
@@ -348,6 +355,7 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
           ctx.json({
             ready: state.ready,
             busy: state.busy,
+            cursor: state.seq,
             root,
             model: model || '',
             lastError: state.lastError,
@@ -378,6 +386,12 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
             ready: state.ready,
             events: state.events.filter((e) => e.seq > since),
           })
+        },
+      },
+      '/dsh/auto': {
+        POST: (ctx) => {
+          state.autoApprove = ctx.body?.allow === true
+          ctx.json({ ok: true, autoApprove: state.autoApprove })
         },
       },
       '/dsh/answer': {

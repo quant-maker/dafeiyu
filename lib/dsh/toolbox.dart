@@ -93,6 +93,18 @@ class ToolboxClient {
     await _decode(_http.post(_uri('/cancel'), headers: _headers(json: true), body: '{}'), 'cancel');
   }
 
+  /// 告诉桥：它想提权时自动放行还是拦住。老版本桥没有这个端点，会抛错，调用方自己兜。
+  Future<void> setAutoApprove(bool allow) async {
+    await _decode(
+      _http.post(
+        _uri('/auto'),
+        headers: _headers(json: true),
+        body: jsonEncode(<String, Object?>{'allow': allow}),
+      ),
+      'auto',
+    );
+  }
+
   void close() => _http.close();
 }
 
@@ -295,6 +307,7 @@ class ToolboxState {
     this.lastError = '',
     this.currentTask = '',
     this.pending = 0,
+    this.cursor = 0,
   });
 
   final bool ready;
@@ -304,6 +317,9 @@ class ToolboxState {
   final String lastError;
   final String currentTask;
   final int pending;
+
+  /// 桥当前的序号；派活前记下来，之后只看比它大的事。
+  final int cursor;
 
   static ToolboxState fromJson(Map<String, dynamic> j) {
     final current = (j['current'] as Map?)?.cast<String, dynamic>();
@@ -315,6 +331,91 @@ class ToolboxState {
       lastError: (j['lastError'] ?? '').toString(),
       currentTask: (current?['prompt'] ?? '').toString(),
       pending: ((j['pending'] as List?) ?? const <dynamic>[]).length,
+      cursor: (j['cursor'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// 一次 DSH 任务的收尾报告。
+///
+/// 她要的是「干成没有、它做了什么、结果是什么」，所以只留三样：
+/// 用时的粗略感受、动过的手、它最后说的话。工具输出的细节不上桌——
+/// 那些她在手机上也没法用，塞进上下文只是浪费。
+class DshRunReport {
+  const DshRunReport({
+    required this.ok,
+    this.seconds = 0,
+    this.tools = const <String>[],
+    this.said = '',
+    this.problem = '',
+    this.pendingApproval = '',
+  });
+
+  final bool ok;
+  final int seconds;
+  final List<String> tools;
+  final String said;
+  final String problem;
+  final String pendingApproval;
+
+  /// 给她看的那一段话。诚实优先：没干成就说没干成，别写「大概完成了」。
+  String forModel() {
+    if (!ok) {
+      final parts = <String>['电脑上没干成：${problem.isEmpty ? '它没给出原因' : problem}'];
+      if (tools.isNotEmpty) parts.add('它试过：${tools.join('、')}');
+      if (pendingApproval.isNotEmpty) parts.add('它想动到目录外面（$pendingApproval），被拦住了');
+      parts.add('别编结果；跟主人说清楚卡在哪，需要的话问他一句。');
+      return parts.join('\n');
+    }
+    final buffer = StringBuffer();
+    buffer.write('电脑上干完了（约 $seconds 秒）');
+    if (tools.isNotEmpty) buffer.write('，动过：${tools.join('、')}');
+    buffer.write('。');
+    if (said.isNotEmpty) {
+      buffer.write('\n它最后说：${said.length > 1600 ? '${said.substring(0, 1600)}…' : said}');
+    }
+    return buffer.toString();
+  }
+
+  static DshRunReport fromEvents(
+    List<DshEvent> events, {
+    required int seconds,
+    String problem = '',
+    String pendingApproval = '',
+  }) {
+    final tools = <String>[];
+    final said = StringBuffer();
+    var ok = true;
+    var stop = '';
+    for (final e in events) {
+      switch (e.kind) {
+        case DshEventKind.tool:
+          final name = e.title.isEmpty ? '工具' : e.title;
+          if (!tools.contains(name)) tools.add(name);
+        case DshEventKind.text:
+          said.write(e.text);
+        case DshEventKind.error:
+          ok = false;
+          problem = problem.isEmpty ? e.text : problem;
+        case DshEventKind.done:
+          stop = e.stopReason;
+        case DshEventKind.permission:
+          pendingApproval = e.permission?.title ?? e.title;
+        default:
+          break;
+      }
+    }
+    if (stop == 'cancelled') {
+      ok = false;
+      problem = problem.isEmpty ? '叫停了' : problem;
+    }
+    return DshRunReport(
+      ok: ok && problem.isEmpty,
+      seconds: seconds,
+      tools: tools.take(8).toList(),
+      said: said.toString().trim(),
+      problem: problem,
+      pendingApproval: pendingApproval,
     );
   }
 }
