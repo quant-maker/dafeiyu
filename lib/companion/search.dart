@@ -10,6 +10,7 @@ class SearchHit {
     this.source = '',
     this.url = '',
     this.when = '',
+    this.snippet = '',
   });
 
   final String title;
@@ -23,11 +24,15 @@ class SearchHit {
   /// 只保留 MM-DD，跨年也够用；不知道就空着。
   final String when;
 
+  /// 搜索结果里那两行摘要——她能拿来答的内容就在这儿。
+  final String snippet;
+
   Map<String, String> toJson() => <String, String>{
         'title': title,
         'source': source,
         'url': url,
         'when': when,
+        'snippet': snippet,
       };
 
   factory SearchHit.fromJson(Map<String, dynamic> json) => SearchHit(
@@ -35,6 +40,7 @@ class SearchHit {
         source: (json['source'] ?? '').toString(),
         url: (json['url'] ?? '').toString(),
         when: (json['when'] ?? '').toString(),
+        snippet: (json['snippet'] ?? '').toString(),
       );
 
   @override
@@ -63,6 +69,35 @@ List<SearchHit> parseGoogleNewsRss(String xml, {int limit = 6}) {
       source: source,
       url: url,
       when: _whenOf(_xmlText(_tag(block, 'pubDate'))),
+    ));
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/// 必应网页版（cn.bing.com）的 HTML 结果。
+///
+/// RSS 那条路会被 302 到 cn.bing.com、手机上还常被当成爬虫拦掉；直接解析
+/// 服务端渲染好的 `b_algo` 块反而更稳，而且**带摘要**——她能拿来答的东西在这里。
+List<SearchHit> parseBingHtml(String html, {int limit = 6}) {
+  if (html.isEmpty) return const <SearchHit>[];
+  final hits = <SearchHit>[];
+  final blockRe = RegExp(r'<li class="b_algo"[\s\S]*?</li>');
+  for (final block in blockRe.allMatches(html)) {
+    final chunk = block.group(0)!;
+    final head = RegExp(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>')
+        .firstMatch(chunk);
+    if (head == null) continue;
+    final url = _unescape(head.group(1)!).trim();
+    final title = _xmlText(head.group(2)!);
+    if (title.isEmpty || !url.startsWith('http')) continue;
+    final para = RegExp(r'<p[^>]*>([\s\S]*?)</p>').firstMatch(chunk);
+    final snippet = para == null ? '' : _xmlText(para.group(1)!).trim();
+    hits.add(SearchHit(
+      title: title,
+      source: _hostOf(url),
+      url: url,
+      snippet: snippet.length > 160 ? '${snippet.substring(0, 160)}…' : snippet,
     ));
     if (hits.length >= limit) break;
   }
@@ -105,7 +140,9 @@ List<String> searchUrls(String query, {int newsLimit = 6, int webLimit = 5}) {
   final q = Uri.encodeQueryComponent(query.trim());
   return <String>[
     'https://news.google.com/rss/search?q=$q&hl=zh-CN&gl=CN&ceid=CN:zh-Hans',
-    'https://www.bing.com/search?format=rss&q=$q&count=$webLimit',
+    // 用网页版而不是 RSS：RSS 会 302 到 cn.bing.com 且经常被限流，
+    // 网页版是服务端渲染好的 b_algo 块，稳定、还带摘要。
+    'https://cn.bing.com/search?q=$q&count=$webLimit&setlang=zh-CN',
   ];
 }
 
@@ -135,6 +172,7 @@ String formatSearchResult({
     for (final h in web) {
       n++;
       buffer.writeln('$n. ${h.title} —— ${h.source}');
+      if (h.snippet.isNotEmpty) buffer.writeln('   ${h.snippet}');
       buffer.writeln('   ${h.url}');
     }
   }
@@ -173,7 +211,22 @@ String _xmlText(String raw) {
     s = s.substring(9, s.length - 3);
   }
   s = s.replaceAll(RegExp(r'<[^>]*>'), '');
+  // 必应的摘要里还混着 &ensp; / &#0183; 这类实体，不去掉就进她的嘴了。
+  s = s.replaceAllMapped(
+    RegExp(r'&#(x?[0-9a-fA-F]+);'),
+    (m) {
+      final raw = m.group(1)!;
+      final code = raw.startsWith('x') || raw.startsWith('X')
+          ? int.tryParse(raw.substring(1), radix: 16)
+          : int.tryParse(raw);
+      if (code == null || code <= 0 || code > 0x10ffff) return ' ';
+      return String.fromCharCode(code);
+    },
+  );
   s = s
+      .replaceAll('&ensp;', ' ')
+      .replaceAll('&emsp;', ' ')
+      .replaceAll('&middot;', '·')
       .replaceAll('&#39;', "'")
       .replaceAll('&#8217;', '’')
       .replaceAll('&quot;', '"')
@@ -183,6 +236,11 @@ String _xmlText(String raw) {
       .replaceAll('&amp;', '&');
   return s.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
+
+String _unescape(String raw) => raw
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'");
 
 String _hostOf(String url) {
   if (url.isEmpty) return '';

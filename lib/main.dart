@@ -2319,7 +2319,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final hits = await _searchWeb(query);
         if (mounted) setState(() => _activity = '');
         if (hits.news.isNotEmpty || hits.web.isNotEmpty) _gainSkill('research');
-        return formatSearchResult(query: query, news: hits.news, web: hits.web);
+        final body = formatSearchResult(query: query, news: hits.news, web: hits.web);
+        if (hits.failed.isEmpty) return body;
+        return '$body\n\n（这次没连上：${hits.failed.join('、')}。'
+            '跟主人提一句哪条线没通就行，别把别的说成也打不开。）';
       } catch (e) {
         if (mounted) setState(() => _activity = '');
         return '搜索没成功（$e）。别装作查过，直接说你现在查不到。';
@@ -2340,10 +2343,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  /// 搜索：Web 端走 server 的 /search 反代（浏览器抓不了跨域 RSS），
-  /// 手机端直接抓两条 RSS。
-  Future<({List<SearchHit> news, List<SearchHit> web})> _searchWeb(
-      String query) async {
+  /// 搜索。Web 端走 server 的 /search 反代（浏览器抓不了跨域），手机端直连。
+  ///
+  /// 手机上的主路是**必应网页版 HTML**（国内可达、带摘要、带原链接），
+  /// Google News 只当加料（有日期、但国内常常不通）。哪条线断了要如实回执，
+  /// 不然她会替失败编理由——上次就说成「连 bing 都打不开」。
+  Future<({List<SearchHit> news, List<SearchHit> web, List<String> failed})>
+      _searchWeb(String query) async {
     if (kIsWeb) {
       final url = '${Uri.base.origin}/search?q=${Uri.encodeQueryComponent(query)}';
       final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
@@ -2353,27 +2359,50 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       List<SearchHit> parse(Object? raw) => ((raw as List?) ?? const <dynamic>[])
           .map((e) => SearchHit.fromJson((e as Map).cast<String, dynamic>()))
           .toList();
-      return (news: parse(data['news']), web: onlyRelevant(parse(data['web']), query));
+      return (
+        news: parse(data['news']),
+        web: onlyRelevant(parse(data['web']), query),
+        failed: ((data['failed'] as List?) ?? const <dynamic>[]).map((e) => '$e').toList(),
+      );
     }
-    final urls = searchUrls(query);
-    Future<String> grab(String u) async {
+
+    Future<String?> grab(String u, {String? ua}) async {
       try {
-        final res = await http
-            .get(Uri.parse(u), headers: {'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)'})
-            .timeout(const Duration(seconds: 20));
-        if (res.statusCode != 200) return '';
+        final res = await http.get(
+          Uri.parse(u),
+          headers: {
+            'user-agent': ua ?? 'Mozilla/5.0 (compatible; feiyu/1.0)',
+            'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          },
+        ).timeout(const Duration(seconds: 20));
+        if (res.statusCode != 200) {
+          debugPrint('[feiyu] search HTTP ${res.statusCode} ($u)');
+          return null;
+        }
         return utf8.decode(res.bodyBytes, allowMalformed: true);
       } catch (e) {
         debugPrint('[feiyu] search fetch failed ($u): $e');
-        return '';
+        return null;
       }
     }
 
-    final got = await Future.wait(<Future<String>>[grab(urls[0]), grab(urls[1])]);
-    return (
-      news: parseGoogleNewsRss(got[0]),
-      web: onlyRelevant(parseBingRss(got[1]), query),
-    );
+    // 必应用浏览器 UA 才给服务端渲染的结果页。
+    const browserUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+    final webUrl = searchUrls(query).last; // cn.bing.com 的网页版
+    final got = await Future.wait(<Future<String?>>[
+      grab(searchUrls(query).first),
+      grab(webUrl, ua: browserUa),
+    ]);
+    final failed = <String>[
+      if (got[0] == null) 'Google News',
+      if (got[1] == null) '必应',
+    ];
+    final news = got[0] == null ? const <SearchHit>[] : parseGoogleNewsRss(got[0]!);
+    final web = got[1] == null
+        ? const <SearchHit>[]
+        : onlyRelevant(parseBingHtml(got[1]!), query);
+    return (news: news, web: web, failed: failed);
   }
 
   Future<String> _fetchPage(String url) async {

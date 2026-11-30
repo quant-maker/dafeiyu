@@ -79,6 +79,49 @@ void main() {
     });
   });
 
+  group('必应网页版 HTML', () {
+    const html = '''
+<div id="b_results">
+<li class="b_algo"><div class="b_tpcn"><a href="https://www.sohu.com/a/1107948150" h="ID=SERP,1">
+<h2><a href="https://www.sohu.com/a/1107948150_115318">刚出圈就离职！Kimi唐飞虎宣布离开月之暗面</a></h2></a></div>
+<div class="b_caption"><p class="b_lineclamp2">11月27日晚，月之暗面Kimi开发者关系负责人唐飞虎在社交平台发文…&ensp;&#0183;</p></div></li>
+<li class="b_algo"><h2><a href="https://news.qq.com/rain/a/20261129A09ZAN00?x=1&amp;y=2">Kimi“岛娘”唐飞虎发文确认</a></h2>
+<p>他喊话 Anthropic“捞捞我”。</p></li>
+<li class="b_algo"><h2><a href="https://baike.baidu.com/item/%E5%94%90">唐朝（中国历史朝代）_百度百科</a></h2><p>唐朝…</p></li>
+</div>
+''';
+
+    test('拔出标题、链接、摘要', () {
+      final hits = parseBingHtml(html);
+      expect(hits, hasLength(3));
+      expect(hits.first.title, '刚出圈就离职！Kimi唐飞虎宣布离开月之暗面');
+      expect(hits.first.url, 'https://www.sohu.com/a/1107948150_115318');
+      expect(hits.first.source, 'sohu.com');
+      expect(hits.first.snippet, contains('唐飞虎在社交平台发文'));
+      // &ensp; / &#0183; 不能留着进她的嘴
+      expect(hits.first.snippet, isNot(contains('&ensp;')));
+      expect(hits.first.snippet, isNot(contains('&#0183;')));
+    });
+
+    test('href 里的 &amp; 还原成 &', () {
+      final hits = parseBingHtml(html);
+      expect(hits[1].url, contains('&y=2'));
+    });
+
+    test('关键词过滤后只剩沾边的', () {
+      final kept = onlyRelevant(parseBingHtml(html), '唐飞虎 离职');
+      expect(kept.map((h) => h.title), [
+        '刚出圈就离职！Kimi唐飞虎宣布离开月之暗面',
+        'Kimi“岛娘”唐飞虎发文确认',
+      ]);
+    });
+
+    test('空 HTML 返回空', () {
+      expect(parseBingHtml(''), isEmpty);
+      expect(parseBingHtml('<html><body>没有结果</body></html>'), isEmpty);
+    });
+  });
+
   group('网页结果的去噪', () {
     test('标题里一个关键词都没有的泛结果被丢掉', () {
       final hits = <SearchHit>[
@@ -138,7 +181,7 @@ void main() {
       final urls = searchUrls('唐飞虎 离职');
       expect(urls, hasLength(2));
       expect(urls[0], contains('news.google.com'));
-      expect(urls[1], contains('bing.com'));
+      expect(urls[1], contains('cn.bing.com'));
       for (final u in urls) {
         expect(u, contains(Uri.encodeQueryComponent('唐飞虎 离职')));
         expect(() => Uri.parse(u), returnsNormally);

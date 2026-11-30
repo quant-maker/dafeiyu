@@ -297,15 +297,19 @@ function handleComfyCtl(req, res) {
 
 // 搜索：浏览器抓不了跨域的 RSS，所以由这台机器代抓、解析成 JSON。
 // 和 lib/companion/search.dart 的解析口径保持一致（新闻 title 尾巴带「 - 来源」）。
-function grabXml(url, depth = 0) {
+function grabHtml(url, opts = {}, depth = 0) {
+  const browser = opts.browser === true
   return new Promise((resolve) => {
     const client = url.startsWith('https') ? https : http
     const req = client.get(
       url,
       {
         headers: {
-          'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)',
-          accept: 'application/rss+xml,text/xml,*/*',
+          'user-agent': browser
+            ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+            : 'Mozilla/5.0 (compatible; feiyu/1.0)',
+          accept: browser ? 'text/html,application/xhtml+xml,*/*' : 'application/rss+xml,text/xml,*/*',
+          'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
         },
         timeout: 15000,
       },
@@ -314,7 +318,7 @@ function grabXml(url, depth = 0) {
         if (up.statusCode >= 300 && up.statusCode < 400 && up.headers.location && depth < 3) {
           up.resume()
           const next = new URL(up.headers.location, url).toString()
-          return resolve(grabXml(next, depth + 1))
+          return resolve(grabHtml(next, opts, depth + 1))
         }
         if (up.statusCode !== 200) {
           up.resume()
@@ -336,11 +340,23 @@ function grabXml(url, depth = 0) {
   })
 }
 
+/** RSS 那条线用的薄包装。 */
+function grabXml(url) {
+  return grabHtml(url, {})
+}
+
 function xmlText(raw) {
   let s = String(raw || '').trim()
   if (s.startsWith('<![CDATA[') && s.endsWith(']]>')) s = s.slice(9, -3)
   s = s.replace(/<[^>]*>/g, '')
+  s = s.replace(/&#(x?[0-9a-fA-F]+);/g, (_, raw) => {
+    const code = raw[0] === 'x' || raw[0] === 'X' ? parseInt(raw.slice(1), 16) : parseInt(raw, 10)
+    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '
+  })
   return s
+    .replace(/&ensp;/g, ' ')
+    .replace(/&emsp;/g, ' ')
+    .replace(/&middot;/g, '·')
     .replace(/&#39;/g, "'")
     .replace(/&#8217;/g, '’')
     .replace(/&quot;/g, '"')
@@ -412,6 +428,30 @@ function parseNews(xml, limit = 6) {
   return hits
 }
 
+function parseBingHtml(html, query, limit = 6) {
+  if (!html) return []
+  const tokens = String(query || '')
+    .split(/[\s,，、]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+  const hits = []
+  const blocks = html.match(/<li class="b_algo"[\s\S]*?<\/li>/g) || []
+  for (const block of blocks) {
+    const head = block.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/)
+    if (!head) continue
+    const url = head[1].replace(/&amp;/g, '&').trim()
+    const title = xmlText(head[2])
+    if (!title || !/^https?:\/\//.test(url)) continue
+    if (tokens.length && !tokens.some((t) => title.toLowerCase().includes(t))) continue
+    const para = block.match(/<p[^>]*>([\s\S]*?)<\/p>/)
+    let snippet = para ? xmlText(para[1]) : ''
+    if (snippet.length > 160) snippet = snippet.slice(0, 160) + '…'
+    hits.push({ title, source: hostOf(url), url, when: '', snippet })
+    if (hits.length >= limit) break
+  }
+  return hits
+}
+
 function parseWeb(xml, query, limit = 5) {
   const tokens = String(query || '')
     .split(/[\s,，、]+/)
@@ -438,12 +478,17 @@ async function searchWeb(req, res) {
     return res.end(JSON.stringify({ error: 'q required' }))
   }
   const enc = encodeURIComponent(q)
-  const [newsXml, webXml] = await Promise.all([
+  const [newsXml, webHtml] = await Promise.all([
     grabXml(`https://news.google.com/rss/search?q=${enc}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`),
-    grabXml(`https://www.bing.com/search?format=rss&q=${enc}&count=5`),
+    grabHtml(`https://cn.bing.com/search?q=${enc}&count=6&setlang=zh-CN`, { browser: true }),
   ])
+  const news = parseNews(newsXml)
+  const web = parseBingHtml(webHtml, q)
+  const failed = []
+  if (!newsXml) failed.push('Google News')
+  if (!webHtml) failed.push('必应')
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-  res.end(JSON.stringify({ news: parseNews(newsXml), web: parseWeb(webXml, q) }))
+  res.end(JSON.stringify({ news, web, failed }))
 }
 
 const server = http.createServer((req, res) => {
