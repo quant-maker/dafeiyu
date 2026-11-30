@@ -25,6 +25,8 @@ import 'companion/initiative.dart';
 import 'companion/initiative_budget.dart';
 import 'comfy/comfy.dart';
 import 'comfy/comfy_page.dart';
+import 'dsh/console_page.dart';
+import 'dsh/toolbox.dart';
 import 'comfy/engine.dart';
 import 'comfy/prompt.dart';
 import 'comfy/workflows.dart';
@@ -161,6 +163,10 @@ class Settings {
   double sceneDim;
   String sceneImage;
   String comfyUrl;
+
+  /// 电脑上的工具箱（server.mjs 的 /toolbox/dsh）。空 = 没配，不显示指挥台。
+  String toolboxUrl;
+  String toolboxToken;
   String comfyWorkflow;
   String comfyWorkflowRemoveBg;
   String comfyWorkflowEdit;
@@ -198,6 +204,8 @@ class Settings {
     this.sceneDim = .42,
     this.sceneImage = '',
     this.comfyUrl = 'http://192.168.1.10:8188',
+    this.toolboxUrl = '',
+    this.toolboxToken = '',
     // Ship a working default so 画画 isn't dead on first run; settings can
     // switch to Z-Image Turbo (or paste a custom JSON) at any time.
     this.comfyWorkflow = kComfySdTurboWorkflow,
@@ -265,6 +273,8 @@ class Settings {
       sceneDim: (j['sceneDim'] as num?)?.toDouble() ?? .42,
       sceneImage: (j['sceneImage'] ?? '') as String? ?? '',
       comfyUrl: pick(j['comfyUrl'] as String?, 'http://192.168.1.10:8188'),
+      toolboxUrl: (j['toolboxUrl'] ?? '') as String? ?? '',
+      toolboxToken: (j['toolboxToken'] ?? '') as String? ?? '',
       comfyWorkflow: comfyWorkflowUpgrade(
         (j['comfyWorkflow'] as String? ?? '').trim().isEmpty
             ? kComfySdTurboWorkflow
@@ -322,6 +332,8 @@ class Settings {
         'sceneDim': sceneDim,
         'sceneImage': sceneImage,
         'comfyUrl': comfyUrl,
+        'toolboxUrl': toolboxUrl,
+        'toolboxToken': toolboxToken,
         'comfyWorkflow': comfyWorkflow,
         'comfyWorkflowRemoveBg': comfyWorkflowRemoveBg,
         'comfyWorkflowEdit': comfyWorkflowEdit,
@@ -1014,7 +1026,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openSettings({bool focusComfy = false}) async {
+  Future<void> _openSettings({bool focusComfy = false, bool focusToolbox = false}) async {
     final s = await Navigator.of(context).push<Settings>(
       MaterialPageRoute(
         builder: (_) => SettingsPage(
@@ -1033,6 +1045,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           initialUsage: _usage.settingsLine,
           inboxCount: _inbox.unsharedCount,
           focusComfy: focusComfy,
+          focusToolbox: focusToolbox,
         ),
       ),
     );
@@ -3670,6 +3683,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return ComfyConfig(baseUrl: s.comfyUrl, workflowJson: s.comfyWorkflow);
   }
 
+  /// 指挥台：手机派活给电脑上的 DSH。没配地址就不显示入口。
+  Future<void> _openConsole() async {
+    final s = _settings;
+    if (s == null) return;
+    if (s.toolboxUrl.trim().isEmpty) {
+      await _openSettings(focusToolbox: true);
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => DshConsolePage(baseUrl: s.toolboxUrl, token: s.toolboxToken),
+    ));
+  }
+
   /// Keep the little dot on the draw button honest.
   Future<void> _checkComfyState() async {
     final s = _settings;
@@ -3784,6 +3810,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           avatarBase64: _settings?.avatar,
           onFootprints: _openFootprints,
           onComfy: _openComfy,
+          onConsole: (_settings?.toolboxUrl.trim().isNotEmpty ?? false) ? _openConsole : null,
           comfyOnline: _comfyOnline,
           onNewChat: () => unawaited(_clear()),
           onSettings: _openSettings,
@@ -3976,6 +4003,9 @@ class SettingsPage extends StatefulWidget {
   /// of dropping the user at the top of a long settings list.
   final bool focusComfy;
 
+  /// 从指挥台入口进来、还没配地址时：直接滚到工具箱那一段。
+  final bool focusToolbox;
+
   const SettingsPage({
     super.key,
     required this.initial,
@@ -3992,6 +4022,7 @@ class SettingsPage extends StatefulWidget {
     this.initialUsage = '',
     this.inboxCount = 0,
     this.focusComfy = false,
+    this.focusToolbox = false,
   });
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -4000,6 +4031,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   final ScrollController _scrollCtl = ScrollController();
   final GlobalKey _comfySectionKey = GlobalKey();
+  final GlobalKey _toolboxSectionKey = GlobalKey();
   late final TextEditingController _base;
   late final TextEditingController _key;
   late final TextEditingController _model;
@@ -4039,6 +4071,10 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _asrLocalModel;
   late bool _visionEnabled;
   late final TextEditingController _comfyUrl;
+  late final TextEditingController _toolboxUrl;
+  late final TextEditingController _toolboxToken;
+  String _toolboxStatus = '';
+  bool _toolboxTesting = false;
   late final TextEditingController _comfyWorkflow;
   late final TextEditingController _comfyRemoveBg;
   late final TextEditingController _comfyEdit;
@@ -4094,6 +4130,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _asrLocalModel = widget.initial.asrLocalModel;
     _visionEnabled = widget.initial.visionEnabled;
     _comfyUrl = TextEditingController(text: widget.initial.comfyUrl);
+    _toolboxUrl = TextEditingController(text: widget.initial.toolboxUrl);
+    _toolboxToken = TextEditingController(text: widget.initial.toolboxToken);
     _comfyWorkflow = TextEditingController(text: widget.initial.comfyWorkflow);
     _comfyRemoveBg = TextEditingController(text: widget.initial.comfyWorkflowRemoveBg);
     _comfyEdit = TextEditingController(text: widget.initial.comfyWorkflowEdit);
@@ -4109,6 +4147,20 @@ class _SettingsPageState extends State<SettingsPage> {
     if (widget.focusComfy) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToComfy());
     }
+    if (widget.focusToolbox) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(_toolboxSectionKey));
+    }
+  }
+
+  void _scrollTo(GlobalKey key) {
+    final BuildContext? ctx = key.currentContext;
+    if (ctx == null || !mounted) return;
+    Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      alignment: .02,
+    );
   }
 
   void _scrollToComfy() {
@@ -4133,6 +4185,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _visionKey.dispose();
     _visionModel.dispose();
     _comfyUrl.dispose();
+    _toolboxUrl.dispose();
+    _toolboxToken.dispose();
     _comfyWorkflow.dispose();
     _comfyRemoveBg.dispose();
     _comfyEdit.dispose();
@@ -4328,11 +4382,45 @@ class _SettingsPageState extends State<SettingsPage> {
       comfyWorkflow: _comfyWorkflow.text,
       comfyWorkflowRemoveBg: _comfyRemoveBg.text,
       comfyWorkflowEdit: _comfyEdit.text,
+      toolboxUrl: _toolboxUrl.text.trim(),
+      toolboxToken: _toolboxToken.text.trim(),
     );
   }
 
   void _save() {
     Navigator.of(context).pop(_collect());
+  }
+
+  /// 摸一下电脑上的工具箱：通了就顺带看看 DSH 起没起。
+  Future<void> _testToolbox() async {
+    final url = _toolboxUrl.text.trim();
+    if (url.isEmpty) {
+      setState(() => _toolboxStatus = '先填个地址，形如 http://192.168.1.7:8091');
+      return;
+    }
+    setState(() {
+      _toolboxTesting = true;
+      _toolboxStatus = '正在问 $url …';
+    });
+    final client = ToolboxClient(baseUrl: url, token: _toolboxToken.text.trim());
+    try {
+      final st = await client.state();
+      if (!mounted) return;
+      setState(() {
+        _toolboxTesting = false;
+        _toolboxStatus = st.ready
+            ? '通了 ✅ ${st.root}${st.model.isEmpty ? '' : ' · ${st.model}'}'
+            : '通到桥了，但 DSH 还没起（第一次派活会自动起）· ${st.root}';
+      });
+    } on ToolboxError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _toolboxTesting = false;
+        _toolboxStatus = '连不上 ❌ ${e.message}';
+      });
+    } finally {
+      client.close();
+    }
   }
 
   Future<void> _tryInitiative() async {
@@ -5634,6 +5722,66 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: const Icon(Icons.auto_fix_high, size: 16),
                   label: const Text('填入示例（SD-Turbo img2img）', style: TextStyle(fontSize: 12)),
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SectionCard(
+            key: _toolboxSectionKey,
+            title: '指挥台（电脑上的 DSH）',
+            children: <Widget>[
+              SettingsRow(
+                label: '工具箱地址',
+                child: TextField(
+                  key: const ValueKey('settings-toolbox-url'),
+                  controller: _toolboxUrl,
+                  decoration: const InputDecoration(
+                    hintText: 'http://192.168.1.7:8091',
+                    isDense: true,
+                    helperText: '电脑上先起 server.mjs：FEIYU_TOOLBOX=1 FEIYU_TOKEN=你的口令 node server/server.mjs --host 0.0.0.0',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SettingsRow(
+                label: '口令',
+                child: TextField(
+                  key: const ValueKey('settings-toolbox-token'),
+                  controller: _toolboxToken,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    hintText: '和 FEIYU_TOKEN 一致',
+                    isDense: true,
+                    helperText: '留空也行，但只要绑到局域网就建议设一个——那条通道能让 DSH 在这台电脑上动手',
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: AppSpacing.s,
+                runSpacing: AppSpacing.s,
+                children: <Widget>[
+                  TextButton.icon(
+                    key: const ValueKey('settings-toolbox-test'),
+                    onPressed: _toolboxTesting ? null : _testToolbox,
+                    icon: const Icon(Icons.wifi_tethering, size: 16),
+                    label: const Text('测试连接', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+              if (_toolboxStatus.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: InlineNotice(
+                    tone: _toolboxTesting
+                        ? NoticeTone.info
+                        : (_toolboxStatus.contains('连不上') ? NoticeTone.danger : NoticeTone.success),
+                    message: _toolboxStatus,
+                  ),
+                ),
+              Text(
+                '配好之后主界面上会出现一个终端按钮：在那里给电脑上的 DSH 派活，'
+                '它调工具、跑命令、改文件都会实时出现在手机上，要动手前还会问你要不要放行。',
+                style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
               ),
             ],
           ),

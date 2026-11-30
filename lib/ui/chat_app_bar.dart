@@ -21,6 +21,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.avatarBase64,
     required this.onFootprints,
     required this.onComfy,
+    this.onConsole,
     this.comfyOnline,
     required this.onNewChat,
     required this.onSettings,
@@ -34,6 +35,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String? avatarBase64;
   final VoidCallback onFootprints;
   final VoidCallback onComfy;
+
+  /// 指挥台（电脑上的 DSH）。没配工具箱地址时为 null，按钮直接不出现。
+  final VoidCallback? onConsole;
 
   /// Null while unknown; true when ComfyUI answers (dot on the draw button).
   final bool? comfyOnline;
@@ -124,6 +128,14 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                   ? null
                   : (comfyOnline! ? AppPalette.mint : AppPalette.danger),
             ),
+            if (onConsole != null) ...<Widget>[
+              const SizedBox(width: 4),
+              _ActionIcon(
+                icon: Icons.terminal_rounded,
+                tooltip: '指挥台（电脑上的 DSH）',
+                onPressed: onConsole!,
+              ),
+            ],
             const SizedBox(width: 4),
             _ActionIcon(
               icon: Icons.add_rounded,

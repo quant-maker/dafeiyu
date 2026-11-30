@@ -1,0 +1,25 @@
+# 给 `dsh --profile acp` 用的模型路由覆盖（可选）。
+#
+# 什么时候需要它：acp profile 默认只认 `deepseek-official` 这条官方线路，
+# 读的是 DEEPSEEK_API_KEY。你要是用别的 OpenAI 兼容网关（自建、聚合站、
+# 公司内网），就带上这个文件：
+#
+#   FEIYU_DSH_PATCH=server/dsh-acp.patch.yml \
+#   FEIYU_DSH_BASE_URL=https://your-gateway/v1 \
+#   FEIYU_DSH_MODEL_NAME=your-model-id \
+#   FEIYU_DSH_API_KEY=sk-xxx \
+#   node server/server.mjs
+#
+# 然后在手机上把 FEIYU_DSH_MODEL 设成 ["custom","your-model-id"]，
+# 桥会在建会话之后把模型切过去（切不动会如实回一句，继续用默认的）。
+- id: llm-pi-ai
+  config:
+    providers:
+      custom:
+        displayName: 自定义网关
+        apiKeyEnv: FEIYU_DSH_API_KEY
+        api: openai-completions
+        baseURL: !!js process.env.FEIYU_DSH_BASE_URL ?? 'https://api.deepseek.com/v1'
+        models:
+          - id: !!js process.env.FEIYU_DSH_MODEL_NAME ?? 'deepseek-chat'
+            name: 自定义网关

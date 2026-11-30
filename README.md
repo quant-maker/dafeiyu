@@ -145,6 +145,44 @@ node server/server.mjs
 `test/galaxy3d_test.dart` 测数学，`test/galaxy_render_test.dart` 会离线渲一张
 `tmp/galaxy_preview.png`，用来肉眼看得不得劲。
 
+### 指挥台（手机上指挥电脑上的 DSH）
+
+她自己在手机上只有一个模型和几个工具；真正能改代码、跑命令、翻文件的是电脑上的
+DSH。这条线让她手机上的那个「终端」按钮能把活派过去。
+
+为什么不是「直接开 dsh web」：web 的 `/api` 是按版本生成的私有 RPC（Typert 描述符），
+第三方接它等于每次升级都要跟着改；而 ACP 是标准协议，`dsh --profile acp` 就在 stdio 上
+说 JSON-RPC。桥（`server/dsh.mjs`）只做一件事——把 stdio 摊平成 HTTP：
+
+```
+手机 POST /toolbox/dsh/task    {"prompt":"跑一遍测试"}   -> {"taskId":...}
+手机 GET  /toolbox/dsh/events?since=12                   -> 文本/工具/用量/审批
+手机 POST /toolbox/dsh/answer  {"requestId":7,"optionId":"allow_once"}
+手机 POST /toolbox/dsh/cancel
+```
+
+电脑这边一条命令起来（`FEIYU_TOOLBOX=1` 才开，默认是关的）：
+
+```powershell
+$env:FEIYU_TOOLBOX='1'
+$env:FEIYU_TOKEN='你自己定一个口令'
+$env:FEIYU_HOST='0.0.0.0'          # 手机要连，就得听局域网
+$env:FEIYU_DSH_ROOT='C:\path\to\your\repo'   # 它只能在这个目录里动手
+$env:DEEPSEEK_API_KEY='sk-...'     # acp profile 默认走 deepseek-official
+node server/server.mjs
+```
+
+用别的 OpenAI 兼容网关就看 `server/dsh-acp.patch.yml`，带上
+`FEIYU_DSH_PATCH` / `FEIYU_DSH_BASE_URL` / `FEIYU_DSH_MODEL_NAME`。
+
+手机端：设置 → 指挥台 → 填地址（`http://<电脑IP>:8091`）和口令 → 测试连接。
+通了以后主界面会出现终端按钮，点进去就是指挥台：派活、看它调工具、看输出、
+需要动手时点「允许」或「拒绝」，随时能叫停。
+
+边界：它被 `FEIYU_DSH_ROOT` 关在一个目录里；那条通道一旦绑到局域网，同 Wi-Fi 的
+人就够得着她电脑上的 shell——所以口令别留空，用完把 `FEIYU_TOOLBOX` 关掉。
+屏幕上看到的工具调用、命令输出都是真的，没有一条是摆样子。
+
 ### 人设与技能库
 
 默认人设是「热情、活泼、话很多」，会主动分享自己看到的和刚干完的事。

@@ -1,0 +1,394 @@
+// DSH 遥控桥：让手机上的「大肥鱼」能指挥电脑上真正的 DSH 干活。
+//
+// 协议侧只做一件事——把 `dsh --profile acp` 的 stdio JSON-RPC 摊平成 HTTP：
+//   手机 POST /dsh/task        -> 起一个会话、把任务交给 ACP
+//   手机 GET  /dsh/events      -> 增量拉日志（文本、思考、工具调用、用量、审批）
+//   手机 POST /dsh/answer      -> 回答审批（允许/拒绝）
+//   手机 POST /dsh/cancel      -> 叫停
+//
+// 为什么要桥：ACP 说 stdio，手机连不上 stdin；而 `dsh web` 的 /api 是按版本
+// 生成的私有 RPC（Typert 描述符），第三方接它等于每次升级都要跟着改。
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const IDLE_RESTART_MS = 1500
+const PERMISSION_TIMEOUT_MS = 180_000
+const MAX_EVENTS = 4000
+
+/** 一层薄薄的 ACP 客户端：行分隔 JSON-RPC，请求/通知分开走。 */
+class AcpClient {
+  constructor(opts) {
+    this.opts = opts
+    this.child = null
+    this.buf = ''
+    this.nextId = 1
+    this.pending = new Map()
+    this.onNotification = () => {}
+    this.onExit = () => {}
+    this.ready = false
+  }
+
+  command() {
+    if (process.platform === 'win32') {
+      return {
+        file: process.env.COMSPEC || 'cmd.exe',
+        args: ['/c', this.opts.dshBin, '--profile', 'acp', ...this.opts.patchArgs],
+      }
+    }
+    return { file: this.opts.dshBin, args: ['--profile', 'acp', ...this.opts.patchArgs] }
+  }
+
+  start() {
+    const { file, args } = this.command()
+    const env = { ...process.env, ...(this.opts.env || {}) }
+    this.child = spawn(file, args, { cwd: this.opts.spawnCwd, stdio: ['pipe', 'pipe', 'pipe'], env })
+    this.child.stdout.setEncoding('utf8')
+    this.child.stdout.on('data', (chunk) => this._feed(chunk))
+    this.child.stderr.setEncoding('utf8')
+    this.child.stderr.on('data', (d) => {
+      const line = String(d).trim()
+      if (line) this.opts.log?.(`[dsh] ${line.slice(0, 400)}`)
+    })
+    this.child.on('exit', (code) => {
+      this.ready = false
+      for (const { reject } of this.pending.values()) reject(new Error(`dsh 退出了（${code}）`))
+      this.pending.clear()
+      this.onExit(code)
+    })
+    this.child.on('error', (e) => this.opts.log?.(`[dsh] spawn failed: ${e.message}`))
+  }
+
+  _feed(chunk) {
+    this.buf += chunk
+    let nl
+    while ((nl = this.buf.indexOf('\n')) >= 0) {
+      const line = this.buf.slice(0, nl).trim()
+      this.buf = this.buf.slice(nl + 1)
+      if (!line) continue
+      let msg
+      try {
+        msg = JSON.parse(line)
+      } catch {
+        continue // dsh 偶尔在 stdout 里漏日志，忽略掉就行
+      }
+      if (msg.id != null && msg.method == null) {
+        const wait = this.pending.get(msg.id)
+        if (!wait) continue
+        this.pending.delete(msg.id)
+        if (msg.error) wait.reject(new Error(msg.error.message || 'dsh 报错'))
+        else wait.resolve(msg.result)
+        continue
+      }
+      if (msg.method) this.onNotification(msg)
+    }
+  }
+
+  request(method, params, timeoutMs = 120_000) {
+    const id = this.nextId++
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`${method} 超时`))
+      }, timeoutMs)
+      this.pending.set(id, {
+        resolve: (v) => {
+          clearTimeout(timer)
+          resolve(v)
+        },
+        reject: (e) => {
+          clearTimeout(timer)
+          reject(e)
+        },
+      })
+      this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+    })
+  }
+
+  reply(id, result) {
+    if (!this.child) return
+    this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n')
+  }
+
+  stop() {
+    try {
+      this.child?.kill()
+    } catch {
+      /* 已经走了 */
+    }
+    this.child = null
+    this.ready = false
+  }
+}
+
+/**
+ * 挂到现有的 http server 上。
+ *
+ * @param {(req,res)=>boolean} routeMount 由 server.mjs 提供的挂载助手
+ */
+export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
+  const state = {
+    seq: 0,
+    events: [],
+    tasks: new Map(), // taskId -> {taskId, sessionId, prompt, startedAt, live, stopReason}
+    current: null,
+    busy: false,
+    pendingPermissions: new Map(),
+    lastError: '',
+    ready: false,
+  }
+
+  const client = new AcpClient({
+    dshBin,
+    patchArgs: patchPath ? ['--patch', patchPath] : [],
+    spawnCwd: root,
+    env,
+    log,
+  })
+
+  function push(kind, data = {}) {
+    const ev = { seq: ++state.seq, at: new Date().toISOString(), kind, ...data }
+    state.events.push(ev)
+    if (state.events.length > MAX_EVENTS) state.events.splice(0, state.events.length - MAX_EVENTS)
+    return ev
+  }
+
+  function fail(message) {
+    state.lastError = message
+    state.busy = false
+    push('error', { text: message })
+    const task = state.current
+    if (task) task.live = false
+  }
+
+  client.onExit = (code) => {
+    if (state.busy) fail(`dsh 中途退出了（code ${code}）。任务没跑完。`)
+  }
+
+  client.onNotification = (msg) => {
+    const params = msg.params || {}
+    if (msg.method === 'session/update') {
+      const u = params.update || {}
+      switch (u.sessionUpdate) {
+        case 'agent_message_chunk':
+          push('text', { text: u.content?.text || '', messageId: u.messageId })
+          break
+        case 'agent_thought_chunk':
+          push('thought', { text: u.content?.text || '', messageId: u.messageId })
+          break
+        case 'tool_call':
+          push('tool', {
+            toolId: u.toolCallId,
+            title: u.title || '',
+            toolKind: u.kind || '',
+            status: u.status || 'in_progress',
+            input: u.rawInput ?? null,
+          })
+          break
+        case 'tool_call_update':
+          push('tool_done', {
+            toolId: u.toolCallId,
+            status: u.status || 'completed',
+            text: (u.content || [])
+              .map((c) => c?.content?.text)
+              .filter(Boolean)
+              .join('\n')
+              .slice(0, 4000),
+          })
+          break
+        case 'usage_update':
+          push('usage', { used: u.used, size: u.size })
+          break
+        case 'plan':
+          push('plan', { plan: u.entries || u.plan || [] })
+          break
+        case 'config_option_update':
+          push('config', { options: u.configOptions || [] })
+          break
+        default:
+          push('other', { update: u.sessionUpdate || '' })
+      }
+      return
+    }
+    if (msg.method === 'session/request_permission') {
+      const options = params.options || []
+      const record = {
+        requestId: msg.id,
+        taskId: state.current?.taskId || '',
+        title: params.toolCall?.title || '要动一下手',
+        detail: params.toolCall?.rawInput ? JSON.stringify(params.toolCall.rawInput).slice(0, 800) : '',
+        options: options.map((o) => ({ optionId: o.optionId, name: o.name || '', kind: o.kind || '' })),
+        at: Date.now(),
+      }
+      state.pendingPermissions.set(msg.id, record)
+      push('permission', record)
+      // 主人一直不理就按拒绝走，别把 dsh 挂死在那儿
+      setTimeout(() => {
+        if (!state.pendingPermissions.has(msg.id)) return
+        state.pendingPermissions.delete(msg.id)
+        const reject = options.find((o) => /reject/.test(o.kind || ''))
+        client.reply(msg.id, {
+          outcome: { outcome: 'selected', optionId: reject?.optionId || options[0]?.optionId },
+        })
+        push('permission_timeout', { requestId: msg.id })
+      }, PERMISSION_TIMEOUT_MS).unref?.()
+    }
+  }
+
+  async function ensureReady() {
+    if (state.ready && state.busy) return
+    if (!state.ready && !client.child) {
+      push('booting', { text: '正在唤醒电脑上的 DSH…' })
+      client.start()
+      const info = await client.request('initialize', {
+        protocolVersion: 1,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      }, 90_000)
+      state.ready = true
+      state.lastError = ''
+      push('ready', { agent: info?.agentInfo?.name || 'dsh', version: info?.agentInfo?.version || '' })
+    }
+  }
+
+  async function startTask(prompt, opts = {}) {
+    if (state.busy) throw Object.assign(new Error('上一件事还没干完'), { code: 'busy' })
+    const workdir = resolveWorkdir(opts.cwd)
+    state.busy = true
+    const task = {
+      taskId: `t${Date.now().toString(36)}`,
+      prompt,
+      cwd: workdir,
+      startedAt: new Date().toISOString(),
+      live: true,
+      stopReason: '',
+    }
+    state.current = task
+    state.tasks.set(task.taskId, task)
+    push('task', { taskId: task.taskId, prompt, cwd: workdir })
+
+    // 一轮任务 = 一个会话；失败就如实报，别装作跑过
+    ;(async () => {
+      try {
+        await ensureReady()
+        const session = await client.request('session/new', { cwd: workdir, mcpServers: [] }, 120_000)
+        task.sessionId = session.sessionId
+        push('session', { taskId: task.taskId, sessionId: session.sessionId, configOptions: session.configOptions || [] })
+        if (model) {
+          try {
+            await client.request('session/set_config_option', {
+              sessionId: session.sessionId,
+              configId: 'model',
+              value: model,
+            }, 30_000)
+          } catch (e) {
+            push('note', { text: `模型没切成 ${model}，用默认的继续（${e.message}）` })
+          }
+        }
+        const result = await client.request('session/prompt', {
+          sessionId: session.sessionId,
+          prompt: [{ type: 'text', text: prompt }],
+        }, 30 * 60_000)
+        task.stopReason = result?.stopReason || 'end_turn'
+        task.live = false
+        push('done', { taskId: task.taskId, stopReason: task.stopReason })
+      } catch (e) {
+        task.live = false
+        fail(e.message || String(e))
+      } finally {
+        state.busy = false
+      }
+    })()
+
+    return task
+  }
+
+  function resolveWorkdir(requested) {
+    const base = root
+    if (!requested) return base
+    const abs = path.isAbsolute(requested) ? requested : path.join(base, requested)
+    const normalized = path.resolve(abs)
+    const baseResolved = path.resolve(base)
+    if (normalized !== baseResolved && !normalized.startsWith(baseResolved + path.sep)) {
+      throw Object.assign(new Error(`不允许跑到 ${normalized} 去，只在这个目录里面：${baseResolved}`), {
+        code: 'cwd',
+      })
+    }
+    if (!fs.existsSync(normalized)) throw Object.assign(new Error(`目录不存在：${normalized}`), { code: 'cwd' })
+    return normalized
+  }
+
+  function cancel() {
+    const task = state.current
+    if (!task?.sessionId) return { cancelled: false }
+    client.request('session/cancel', { sessionId: task.sessionId }).catch((e) => push('note', { text: e.message }))
+    push('note', { text: '已叫停，等她收尾…' })
+    return { cancelled: true, taskId: task.taskId }
+  }
+
+  function answer(requestId, optionId) {
+    const record = state.pendingPermissions.get(Number(requestId))
+    if (!record) return { ok: false, reason: '这个审批已经过期了' }
+    const pick =
+      record.options.find((o) => o.optionId === optionId) ||
+      (optionId === 'allow' ? record.options.find((o) => /allow/.test(o.kind)) : null) ||
+      (optionId === 'reject' ? record.options.find((o) => /reject/.test(o.kind)) : null)
+    if (!pick) return { ok: false, reason: '没有这个选项' }
+    state.pendingPermissions.delete(Number(requestId))
+    client.reply(record.requestId, { outcome: { outcome: 'selected', optionId: pick.optionId } })
+    push('permission_answer', { requestId: Number(requestId), optionId: pick.optionId, name: pick.name })
+    return { ok: true }
+  }
+
+  return {
+    state,
+    client,
+    routes: {
+      '/dsh/state': {
+        GET: (ctx) =>
+          ctx.json({
+            ready: state.ready,
+            busy: state.busy,
+            root,
+            model: model || '',
+            lastError: state.lastError,
+            current: state.current
+              ? { taskId: state.current.taskId, prompt: state.current.prompt, startedAt: state.current.startedAt }
+              : null,
+            pending: [...state.pendingPermissions.values()].map(({ requestId, title }) => ({ requestId, title })),
+          }),
+      },
+      '/dsh/task': {
+        POST: async (ctx) => {
+          const prompt = String(ctx.body?.prompt || '').trim()
+          if (!prompt) return ctx.json({ error: '没写要干什么' }, 400)
+          try {
+            const task = await startTask(prompt, { cwd: ctx.body?.cwd })
+            ctx.json({ taskId: task.taskId, cwd: task.cwd, seq: state.seq })
+          } catch (e) {
+            ctx.json({ error: e.message, code: e.code || '' }, e.code === 'busy' ? 409 : 400)
+          }
+        },
+      },
+      '/dsh/events': {
+        GET: (ctx) => {
+          const since = Number(ctx.url.searchParams.get('since') || 0)
+          ctx.json({
+            cursor: state.seq,
+            busy: state.busy,
+            ready: state.ready,
+            events: state.events.filter((e) => e.seq > since),
+          })
+        },
+      },
+      '/dsh/answer': {
+        POST: (ctx) => {
+          const result = answer(ctx.body?.requestId, String(ctx.body?.optionId || ''))
+          ctx.json(result, result.ok ? 200 : 400)
+        },
+      },
+      '/dsh/cancel': {
+        POST: (ctx) => ctx.json(cancel()),
+      },
+    },
+  }
+}

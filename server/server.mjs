@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
+import { createDshBridge } from './dsh.mjs'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -491,7 +492,94 @@ async function searchWeb(req, res) {
   res.end(JSON.stringify({ news, web, failed }))
 }
 
+// ---- 工具箱：手机上的她指挥电脑上的 DSH ----------------------------------
+// 默认关着（FEIYU_TOOLBOX=1 才开），因为这条线能把命令跑在这台电脑上。
+const TOOLBOX_ON = process.env.FEIYU_TOOLBOX === '1'
+const TOOLBOX_TOKEN = (process.env.FEIYU_TOKEN || '').trim()
+const DSH_ROOT = path.resolve(process.env.FEIYU_DSH_ROOT || path.join(here, '..', '..'))
+const DSH_BIN = process.env.FEIYU_DSH_BIN || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
+const DSH_MODEL = process.env.FEIYU_DSH_MODEL || ''
+const DSH_PATCH = process.env.FEIYU_DSH_PATCH || ''
+
+/** 局域网也得有个门：带了 FEIYU_TOKEN 就要求同样的 x-feiyu-token。 */
+function toolboxAllowed(req) {
+  if (!TOOLBOX_ON) return false
+  if (!TOOLBOX_TOKEN) return true // 只听回环的时候可以不设
+  return (req.headers['x-feiyu-token'] || '') === TOOLBOX_TOKEN
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    let raw = ''
+    req.on('data', (c) => {
+      raw += c
+      if (raw.length > 1_000_000) req.destroy()
+    })
+    req.on('end', () => {
+      if (!raw) return resolve({})
+      try {
+        resolve(JSON.parse(raw))
+      } catch {
+        resolve({})
+      }
+    })
+  })
+}
+
+let dshBridge = null
+/** 懒建：第一次有工具箱请求才把 DSH 桥建起来（不启动 dsh 进程）。 */
+function ensureDshBridge() {
+  if (!dshBridge) {
+    dshBridge = createDshBridge({
+      dshBin: DSH_BIN,
+      patchPath: DSH_PATCH,
+      root: DSH_ROOT,
+      model: DSH_MODEL,
+      env: {},
+      log: (line) => console.log(line),
+    })
+    console.log(`toolbox: DSH 桥已挂上，工作目录 ${DSH_ROOT}`)
+  }
+  return dshBridge
+}
+
+function handleToolbox(req, res) {
+  const send = (data, status = 200) => {
+    if (res.writableEnded) return
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'content-type,x-feiyu-token',
+    })
+    res.end(JSON.stringify(data))
+  }
+  if ((req.method || 'GET').toUpperCase() === 'OPTIONS') {
+    res.writeHead(204, {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,POST,OPTIONS',
+      'access-control-allow-headers': 'content-type,x-feiyu-token',
+    })
+    return res.end()
+  }
+  if (!toolboxAllowed(req)) {
+    return send(
+      { error: TOOLBOX_ON ? '口令不对' : '工具箱没开（启动时加 FEIYU_TOOLBOX=1）' },
+      403,
+    )
+  }
+  const sub = (req.url || '').replace(/^\/toolbox/, '').split('?')[0]
+  const bridge = ensureDshBridge()
+  const handler = bridge.routes[sub]?.[(req.method || 'GET').toUpperCase()]
+  if (!handler) return send({ error: '没有这个工具', path: sub }, 404)
+  readBody(req).then((body) => {
+    const ctx = { req, res, json: send, body, url: new URL(req.url || '/', 'http://127.0.0.1') }
+    Promise.resolve(handler(ctx)).catch((e) => send({ error: e.message || String(e) }, 500))
+  })
+}
+
 const server = http.createServer((req, res) => {
+  if ((req.url || '').startsWith('/toolbox/')) return handleToolbox(req, res)
   if ((req.url || '').startsWith('/v1/') || req.url === '/v1') return proxyApi(req, res)
   if ((req.url || '').startsWith('/comfyctl')) return handleComfyCtl(req, res)
   if ((req.url || '').startsWith('/comfy')) return proxyComfy(req, res)
@@ -501,7 +589,9 @@ const server = http.createServer((req, res) => {
   return serveStatic(req, res)
 })
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`feiyu web on http://127.0.0.1:${PORT}  (static: ${WEB_ROOT})`)
+const BIND_HOST = process.env.FEIYU_HOST || '127.0.0.1'
+server.listen(PORT, BIND_HOST, () => {
+  console.log(`feiyu web on http://${BIND_HOST}:${PORT}  (static: ${WEB_ROOT})`)
   console.log(`/v1/* -> ${UPSTREAM}`)
+  if (TOOLBOX_ON) console.log(`/toolbox/dsh/* -> ${DSH_BIN} (root ${DSH_ROOT}${DSH_MODEL ? `, model ${DSH_MODEL}` : ''})`)
 })
