@@ -2796,7 +2796,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final urls = searchUrls(query);
     final newsHtml = await grab(urls[0]);
     final failed = <String>[if (newsHtml == null) 'Google News'];
-    final news = newsHtml == null ? const <SearchHit>[] : parseGoogleNewsRss(newsHtml);
+    final news = <SearchHit>[
+      if (newsHtml != null) ...parseGoogleNewsRss(newsHtml),
+    ];
 
     var web = const <SearchHit>[];
     final cooling = <({String engine, int retryInSec})>[];
@@ -2808,6 +2810,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (web.isEmpty) {
         _coolEngine('duckduckgo');
         failed.add('DuckDuckGo');
+      } else {
+        _engineWorked('duckduckgo');
       }
     }
     if (web.isEmpty && !_engineCooling('baidu')) {
@@ -2817,6 +2821,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (web.isEmpty) {
         _coolEngine('baidu');
         failed.add('百度（安全验证）');
+      } else {
+        _engineWorked('baidu');
       }
     } else if (web.isEmpty && _engineCooling('baidu')) {
       cooling.add((engine: '百度', retryInSec: _coolRemaining('baidu')));
@@ -2827,9 +2833,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (web.isEmpty) {
         _coolEngine('bing');
         failed.add('必应（一直 301，这会儿是真进不去）');
+      } else {
+        _engineWorked('bing');
       }
     } else if (web.isEmpty && _engineCooling('bing')) {
       cooling.add((engine: '必应', retryInSec: _coolRemaining('bing')));
+    }
+    // 网页线断了也别空手：Google News 认引号短语，那个帖子的原话往往能对上。
+    if (web.isEmpty && news.isEmpty) {
+      final phrase = query.contains('"') ? query : '"$query"';
+      final extraHtml = await grab(
+          'https://news.google.com/rss/search?q=${Uri.encodeQueryComponent(phrase)}'
+          '&hl=zh-CN&gl=CN&ceid=CN:zh-Hans');
+      if (extraHtml != null) {
+        final extra = parseGoogleNewsRss(extraHtml);
+        final seenTitles = news.map((n) => n.title).toSet();
+        for (final n in extra) {
+          if (seenTitles.add(n.title)) news.add(n);
+        }
+      }
     }
     return (news: news, web: web, failed: failed, cooling: cooling);
   }
@@ -2839,11 +2861,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// 百度这个出口基本常驻「安全验证」；必应长期 301。
   final Map<String, DateTime> _engineBlockedUntil = <String, DateTime>{};
 
+  // 基准与上限：连着失败就翻倍，成功一次清零。实测 DDG 的窗口很不稳
+  // （有时 45 秒回来，有时两分钟还在 202），所以让它自己学着退，别拍固定值。
   static const Map<String, Duration> _engineCooldown = <String, Duration>{
     'duckduckgo': Duration(seconds: 45),
     'baidu': Duration(minutes: 30),
     'bing': Duration(minutes: 60),
   };
+  static const Map<String, Duration> _engineCooldownCap = <String, Duration>{
+    'duckduckgo': Duration(minutes: 10),
+    'baidu': Duration(minutes: 30),
+    'bing': Duration(minutes: 60),
+  };
+  final Map<String, int> _engineStrikes = <String, int>{};
 
   bool _engineCooling(String engine) {
     final until = _engineBlockedUntil[engine];
@@ -2858,9 +2888,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _coolEngine(String engine) {
-    _engineBlockedUntil[engine] = DateTime.now().add(
-      _engineCooldown[engine] ?? const Duration(minutes: 5),
-    );
+    final strikes = (_engineStrikes[engine] ?? 0) + 1;
+    _engineStrikes[engine] = strikes;
+    final base = _engineCooldown[engine] ?? const Duration(minutes: 1);
+    final cap = _engineCooldownCap[engine] ?? const Duration(minutes: 10);
+    var wait = base * (1 << (strikes - 1).clamp(0, 4));
+    if (wait > cap) wait = cap;
+    _engineBlockedUntil[engine] = DateTime.now().add(wait);
+  }
+
+  /// 这个引擎这次真给了结果：把它的「前科」清掉。
+  void _engineWorked(String engine) {
+    _engineStrikes.remove(engine);
+    _engineBlockedUntil.remove(engine);
   }
 
   Future<String> _fetchPage(String url) async {

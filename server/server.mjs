@@ -541,11 +541,20 @@ function parseWeb(xml, query, limit = 5) {
 //   百度 现在这个出口基本是常驻「安全验证」，给它长一点的冷却，别老去撞
 //   必应 无限 301，短期不会好，给最长的冷却
 // 一刀切十分钟是 v0.22 的错误：一次搜索之后她十分钟内的所有搜索都会是空的。
+// 冷却不拍固定值：同一个引擎连着失败就翻倍（45s→90s→3min→6min→10min），
+// 成功一次就清零。实测 DDG 的窗口很不稳（有时 45 秒就回来，有时两分钟还在 202），
+// 所以让它自己学着退，而不是我猜一个数。
 const ENGINE_COOLDOWN_MS = {
   duckduckgo: 45 * 1000,
   baidu: 30 * 60 * 1000,
   bing: 60 * 60 * 1000,
 }
+const ENGINE_COOLDOWN_CAP_MS = {
+  duckduckgo: 10 * 60 * 1000,
+  baidu: 30 * 60 * 1000,
+  bing: 60 * 60 * 1000,
+}
+const engineStrikes = new Map()
 const ENGINE_LABEL = { duckduckgo: 'DuckDuckGo', baidu: '百度', bing: '必应' }
 const engineBlockedUntil = new Map()
 
@@ -555,7 +564,17 @@ function engineCooling(name) {
 }
 
 function coolEngine(name) {
-  engineBlockedUntil.set(name, Date.now() + (ENGINE_COOLDOWN_MS[name] || 60_000))
+  const strikes = (engineStrikes.get(name) || 0) + 1
+  engineStrikes.set(name, strikes)
+  const base = ENGINE_COOLDOWN_MS[name] || 60_000
+  const cap = ENGINE_COOLDOWN_CAP_MS[name] || 10 * 60 * 1000
+  const wait = Math.min(base * Math.pow(2, strikes - 1), cap)
+  engineBlockedUntil.set(name, Date.now() + wait)
+}
+
+function engineWorked(name) {
+  engineStrikes.delete(name)
+  engineBlockedUntil.delete(name)
 }
 
 /** 还要等多少秒（向上取整），没在冷却就是 0。 */
@@ -624,6 +643,7 @@ async function searchWeb(req, res) {
   const news = parseNews(newsXml)
   const failed = []
   const cooling = []
+  let phraseHit = false
   if (!newsXml) failed.push('Google News')
 
   // 网页那一路：DDG 最好但只给一次，百度次之，必应现在已经从这边跳不回来了。
@@ -664,6 +684,24 @@ async function searchWeb(req, res) {
   } else if (!web.length && engineCooling('bing')) {
     cooling.push({ engine: ENGINE_LABEL.bing, retryInSec: coolRemaining('bing') })
   }
+  // 网页线断了也别空手：Google News RSS 支持引号短语，那个帖子的原话往往能对上。
+  // 实测：「算力信用次贷」→ 华尔街见闻《最黑暗处最光明》《何处是底》，正是要找的那类文章。
+  if (!web.length && news.length === 0) {
+    const phrase = q.includes('"') ? q : `"${q}"`
+    const phraseXml = await grabXml(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(phrase)}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`,
+    )
+    const extra = parseNews(phraseXml)
+    const seenTitles = new Set(news.map((n) => n.title))
+    for (const n of extra) {
+      if (!seenTitles.has(n.title)) {
+        seenTitles.add(n.title)
+        news.push(n)
+      }
+    }
+    if (extra.length) phraseHit = true
+  }
+
   if (!web.length && cooling.length && cooling.every((c) => c.retryInSec > 0)) {
     const soonest = cooling
       .filter((c) => /DuckDuckGo/.test(c.engine) && c.retryInSec <= 60)
@@ -675,12 +713,12 @@ async function searchWeb(req, res) {
       )
       web = parseDdgHtml(ddgHtml, q)
       if (web.length) {
-        engineBlockedUntil.delete('duckduckgo')
+        engineWorked('duckduckgo')
         cooling.length = 0
       }
     }
   }
-  const payload = { news, web, failed, cooling }
+  const payload = { news, web, failed, cooling, phrase: phraseHit }
   if (news.length || web.length) searchCache.set(q, { at: Date.now(), payload })
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(payload))
