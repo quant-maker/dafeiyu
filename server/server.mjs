@@ -789,6 +789,26 @@ function ensureDshBridge() {
   return dshBridge
 }
 
+// 服务端退出时把 dsh 子进程一起带走：不然 Ctrl+C 之后它还在后台跑，
+// 谁也不知道那台风扇是被什么吹起来的。
+let shuttingDown = false
+function shutdownChildren() {
+  if (shuttingDown) return
+  shuttingDown = true
+  try {
+    dshBridge?.client?.stop()
+  } catch {
+    /* 已经没了 */
+  }
+}
+process.on('exit', shutdownChildren)
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sig, () => {
+    shutdownChildren()
+    process.exit(0)
+  })
+}
+
 function handleToolbox(req, res) {
   const send = (data, status = 200) => {
     if (res.writableEnded) return

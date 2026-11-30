@@ -140,6 +140,7 @@ class AcpClient {
  */
 export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
   // 一件「小事」该有的时间预算。手机/网页上叫停必须真的停。
+  const MAX_TOOL_CALLS = 12
   const TASK_BUDGET_MS = 4 * 60_000
   const HARD_CANCEL_MS = 20_000
   // 收工后留几秒让它把话说完，然后连子进程一起收掉
@@ -245,7 +246,18 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
         case 'agent_thought_chunk':
           push('thought', { text: u.content?.text || '', messageId: u.messageId })
           break
-        case 'tool_call':
+        case 'tool_call': {
+          const task = state.current
+          if (task) {
+            task.toolCalls = (task.toolCalls || 0) + 1
+            if (task.toolCalls > MAX_TOOL_CALLS && !task.overToolRun) {
+              task.overToolRun = true
+              push('note', {
+                text: `它已经动了 ${task.toolCalls} 次手了，超过我给的 ${MAX_TOOL_CALLS} 次上限，掐了。`,
+              })
+              cancel()
+            }
+          }
           push('tool', {
             toolId: u.toolCallId,
             title: u.title || '',
@@ -254,6 +266,7 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
             input: u.rawInput ?? null,
           })
           break
+        }
         case 'tool_call_update':
           push('tool_done', {
             toolId: u.toolCallId,
