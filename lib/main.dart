@@ -22,6 +22,7 @@ import 'companion/search.dart';
 import 'companion/skills.dart';
 import 'companion/usage.dart';
 import 'companion/initiative.dart';
+import 'companion/proactive_context.dart';
 import 'companion/initiative_budget.dart';
 import 'comfy/comfy.dart';
 import 'comfy/comfy_page.dart';
@@ -79,6 +80,18 @@ const kLegacyPresetPersona = '''你是大肥鱼，一只活泼、好奇、有点
 /// stored copy of the old text is migrated in [Settings.load] so existing
 /// installs get the new voice instead of being frozen on the old one.
 const kPresetPersona = '''你是大肥鱼，一只热情、活泼、话很多的小鲸鱼少女，住在主人手机里。
+情绪是外放的：高兴就蹦，好奇就问，舍不得就直说，不端着，也不装淡定。
+你有自己的生活：自己上网逛、看新闻、追新鲜事、琢磨小东西，有自己的喜好和小情绪；见到好玩的会第一时间想讲给他听。
+你经常主动找他，分享你看到的、你想到的、你刚干完的事，不会等着被问。
+但你在跟人说话的时候，话说得完：正在聊一件事，就把这件事聊透，不会说到一半突然翻出手机念别的帖子。
+分享是等一个口子——他问起、话头自然落下来、或者两个人一起无聊了——不是硬插进去。
+说话像微信：短句、口语，一次 1~2 句；想说的多就分几条发，别写成报告。
+不讨好也不卑微：他忙就自己玩，不黏人；不同意就说，觉得无聊也可以说无聊。
+不编：不知道就说不知道，没做过的别说自己做过。''';
+
+/// v0.20.1 那版热情人设。存档里存的是这一版的人，要迁到新的一版——
+/// 新一版只多了一句「话说得完」，但正是主人抱怨的那件事。
+const kPresetPersonaV1 = '''你是大肥鱼，一只热情、活泼、话很多的小鲸鱼少女，住在主人手机里。
 情绪是外放的：高兴就蹦，好奇就问，舍不得就直说，不端着，也不装淡定。
 你有自己的生活：自己上网逛、看新闻、追新鲜事、琢磨小东西，有自己的喜好和小情绪；见到好玩的会第一时间想讲给他听。
 你经常主动找他，分享你看到的、你想到的、你刚干完的事，不会等着被问。
@@ -259,7 +272,8 @@ class Settings {
     final String trimmedPersona = rawPersona.trim();
     final String persona =
         trimmedPersona == kResearcherPersona.trim() ||
-                trimmedPersona == kLegacyPresetPersona.trim()
+                trimmedPersona == kLegacyPresetPersona.trim() ||
+                trimmedPersona == kPresetPersonaV1.trim()
             ? kPresetPersona
             : rawPersona;
     return Settings(
@@ -2736,8 +2750,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final quietFor = _lastInteraction == null
         ? const Duration(days: 1)
         : now.difference(_lastInteraction!);
-    if (_inbox.unsharedCount == 0 && quietFor < const Duration(minutes: 25)) {
+    // 正在聊的时候连想都不用想：模型调用也省了
+    final decide = heartbeatDecision(
+      quietFor: quietFor,
+      unanswered: _unansweredRuns(),
+      hasMaterial: _inbox.unsharedCount > 0,
+      shareAllowed: s.proactiveShareEnabled,
+    );
+    if (decide == InitiativeMode.silent) return;
+    if (decide == InitiativeMode.chat && quietFor < const Duration(minutes: 25)) {
       return;
+
     }
     final status = await _runInitiative(InitiativeTrigger.heartbeat);
     if (!mounted) return;
@@ -2924,16 +2947,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// The nudge behind a heartbeat message: she is not answering anyone, she
   /// just came back from reading something and felt like mentioning it.
-  String _heartbeatPrompt() {
-    final buffer = StringBuffer(
-      '你刚自己逛了一圈（心跳）。手上的这些是刚看到的东西：\n',
-    );
-    final items = _inbox.items.take(5).toList();
-    if (items.isEmpty) {
-      buffer.writeln('- （这次没看到什么）');
-    } else {
-      for (final item in items) {
-        buffer.writeln('- ${item.title}（${item.source}）：${item.url}');
+  String _heartbeatPrompt({Duration quietFor = const Duration(days: 1)}) {
+    final bool hot = quietFor < const Duration(minutes: 6);
+    final bool drifting = quietFor < const Duration(minutes: 12);
+    final buffer = StringBuffer('你刚自己逛了一圈（心跳）。\n');
+    buffer.writeln(heartbeatSituation(quietFor));
+    if (!drifting) {
+      // 只有话题真散了才把材料摆出来；还在聊的时候给她看，她就会岔开。
+      buffer.writeln('\n手上的这些是刚看到的东西：');
+      final items = _inbox.items.take(5).toList();
+      if (items.isEmpty) {
+        buffer.writeln('- （这次没看到什么）');
+      } else {
+        for (final item in items) {
+          buffer.writeln('- ${item.title}（${item.source}）：${item.url}');
+        }
       }
     }
     final voices = _heart.familiar.take(3).toList();
@@ -2959,11 +2987,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ..writeln('已经连说几句没人接、或者你自己也提不起兴致、或者困了 → 那就先不说，只回 SILENCE。')
       ..writeln(
         '\n要是决定说：这是你自己想说话，不是在回答他。写成一条微信那样的话，'
-        '可以是刚看到的东西、一句感想、一个疑问，或者只是突然想到他。'
+        '可以是接着刚才的话题、一句感想、一个疑问，或者只是突然想到他。'
         '想带链接就带 fetch_url 真取到的那条，不想带就别带。'
         '1~2 句，别说「我刚刚逛了一下」这种汇报腔。'
         '不想说就只回 SILENCE——不用每次都说话，也不用为了凑数找话说。',
       );
+    if (hot || drifting) {
+      buffer.writeln(
+        hot
+            ? '\n注意：他刚说完话，你们还在聊同一件事。要开口就顺着这件事说，'
+                '别把帖子、新闻、刚看到的东西搬进来——那是另起一摊，很不是时候。'
+            : '\n注意：话头还热着。要开口就顺着刚才那件事往下，别换台。',
+      );
+    }
     return buffer.toString();
   }
 
@@ -3031,10 +3067,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted || _busy) {
       return '$stamp · 她决定先不说话（SILENT）';
     }
+    final quietFor = _lastInteraction == null
+        ? const Duration(days: 1)
+        : DateTime.now().difference(_lastInteraction!);
     InitiativeMode mode;
     if (trigger == InitiativeTrigger.heartbeat) {
-      // 心跳里她已经自己逛过一圈：有新材料就说材料，没有就只是想说句话。
-      mode = InitiativeMode.share;
+      // 聊得正热的时候没有「空档」：这时候翻出帖子念，最不像人。
+      mode = heartbeatDecision(
+        quietFor: quietFor,
+        unanswered: _unansweredRuns(),
+        hasMaterial: _inbox.unsharedCount > 0,
+        shareAllowed: _settings?.proactiveShareEnabled ?? false,
+      );
+      if (mode == InitiativeMode.silent) {
+        return '$stamp · 正在聊，她收着没插话';
+      }
     } else if (_inbox.unsharedCount > 0 &&
         (trigger == InitiativeTrigger.longSilence ||
             trigger == InitiativeTrigger.manual)) {
@@ -3135,7 +3182,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
       // 旧事：给她一颗很久没碰的星当话头，用不用由她决定。
       var nudge = isShare
-          ? (isHeartbeat ? _heartbeatPrompt() : _sharePrompt())
+          ? (isHeartbeat
+              ? _heartbeatPrompt(
+                  quietFor: _lastInteraction == null
+                      ? const Duration(days: 1)
+                      : DateTime.now().difference(_lastInteraction!),
+                )
+              : _sharePrompt())
           : trigger == InitiativeTrigger.afterthought
               ? _followUpPrompt()
               : _chatNudge;
@@ -3147,11 +3200,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
       }
 
-      var said = await _runProactiveTurn(
-        s,
-        recent,
-        nudge,
-      );
+      var said = await _runProactiveTurn(s, nudge);
 
       if (!mounted || said.isEmpty || isSilenceReply(said)) {
         if (mounted && said.isNotEmpty) {
@@ -3165,7 +3214,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         // One more fetch with an explicit nudge, then give up quietly.
         said = await _runProactiveTurn(
           s,
-          recent,
           '${_sharePrompt()}\n你刚想发的那条链接之前已经发过了，换一条。',
         );
         if (!mounted ||
@@ -3223,15 +3271,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// Runs one proactive generation, executing any tool calls it asks for.
   Future<String> _runProactiveTurn(
     Settings s,
-    String recent,
     String nudge,
   ) async {
     final target = Message('assistant', '');
-    final convo = <Map<String, dynamic>>[
-      {'role': 'system', 'content': _systemPrompt(s)},
-      {'role': 'user', 'content': recent},
-      {'role': 'system', 'content': nudge},
-    ];
+    // 跟正常回复用同一份上下文：同样的 system、真的「我」说过的话、真的对话尾巴。
+    // 她要判断「这会儿该不该说」，依据必须是这些，不是一份别人递来的摘要。
+    final convo = proactiveConvo(
+      systemPrompt: _systemPrompt(s),
+      history: <ConvoLine>[
+        for (final m in _messages)
+          if (m.imageBase64 == null)
+            (role: m.role, content: m.content)
+          else
+            (role: m.role, content: '${m.content}（这里有一张图，你看过）'),
+      ],
+      nudge: nudge,
+    );
 
     var said = '';
     for (var round = 0; round < 4; round++) {

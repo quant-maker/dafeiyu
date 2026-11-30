@@ -44,6 +44,45 @@ int presenceDelayMinutes(Random rng) => 25 + rng.nextInt(46);
 /// What kind of line she is about to say.
 enum InitiativeMode { silent, chat, share }
 
+/// 心跳那一下到底该不该开口、开口算不算「分享」。
+///
+/// 主人抱怨过：正聊着一个话题，她还在往这头塞帖子。问题不在模型，在这里——
+/// 以前只要心跳时手上有没分享过的东西就让她分享，等于每两分钟就把她拽去
+/// 换个台。人不会那样：话头还在别人手上时，她是接着聊，不是翻出手机念新闻。
+///
+/// 规则很短，而且都能讲成大白话：
+/// - 他刚说完话不久（[hotChat] 以内）——那不叫空档，闭麦；想补话是「接一句」
+///   那条线的事，不是这里。
+/// - 连着两句没人接——收着点。
+/// - 真安静下来了，手上有东西、而且不是刚说过——可以分享。
+/// - 其余时候就只是想说句话。
+InitiativeMode heartbeatDecision({
+  required Duration quietFor,
+  required int unanswered,
+  required bool hasMaterial,
+  required bool shareAllowed,
+  Duration hotChat = const Duration(minutes: 6),
+  Duration shareAfter = const Duration(minutes: 12),
+}) {
+  if (quietFor < hotChat) return InitiativeMode.silent;
+  if (unanswered >= 2) return InitiativeMode.silent;
+  if (shareAllowed && hasMaterial && quietFor >= shareAfter) {
+    return InitiativeMode.share;
+  }
+  return InitiativeMode.chat;
+}
+
+/// 心跳 nudge 里那半句「你现在算不算有空」怎么讲。
+///
+/// 聊得正热的时候不能告诉她「你有一个空档」——她会照做，然后把话题岔开。
+String heartbeatSituation(Duration quietFor, {Duration hotChat = const Duration(minutes: 6)}) {
+  if (quietFor < hotChat) return '他刚说完话，你们还在同一个话题上，这会儿不是空档。';
+  if (quietFor.inMinutes < 12) return '他安静了一小会儿，话头还在刚才那件事上。';
+  if (quietFor.inMinutes < 45) return '他自己待了一会儿，你这边也算空下来了。';
+  if (quietFor.inHours < 3) return '他有一阵没出声了，你们的话题已经散了。';
+  return '他已经很久没说话了，话题早就过去了。';
+}
+
 /// 热聊里敢不敢再补一句。
 ///
 /// 不是配额，是当下的判断依据：他刚说过话、你们还在同一个话题上、而且你

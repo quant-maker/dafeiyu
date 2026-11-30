@@ -26,6 +26,17 @@ void main() {
     expect(s.persona, isNot(kLegacyPresetPersona));
   });
 
+  test('the v0.20.1 warm persona upgrades to the one that finishes its thought', () async {
+    SharedPreferences.setMockInitialValues({
+      'feiyu.settings.v3': '{"persona":${_json(kPresetPersonaV1)},'
+          '"baseUrl":"https://x/v1","apiKey":"k","model":"m"}',
+    });
+
+    final Settings s = await Settings.load();
+    expect(s.persona, kPresetPersona);
+    expect(s.persona, contains('话说得完'));
+  });
+
   test('a user-customised persona is left untouched', () async {
     SharedPreferences.setMockInitialValues({
       'feiyu.settings.v3': '{"persona":${_json('你是我专属的猫娘。')},'
