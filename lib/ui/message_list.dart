@@ -33,6 +33,10 @@ class MessageList extends StatelessWidget {
     this.controller,
     this.avatarBase64,
     this.userAvatarBase64,
+    this.selectionMode = false,
+    this.selected = const <int>{},
+    this.onToggleSelected,
+    this.onStartSelection,
   });
 
   final List<Message> messages;
@@ -43,6 +47,12 @@ class MessageList extends StatelessWidget {
   final ScrollController? controller;
   final String? avatarBase64;
   final String? userAvatarBase64;
+
+  /// 多选模式：长按一条进来，之后点谁选谁，顶部那条栏负责复制。
+  final bool selectionMode;
+  final Set<int> selected;
+  final void Function(int index)? onToggleSelected;
+  final void Function(int index)? onStartSelection;
 
   @override
   Widget build(BuildContext context) {
@@ -117,6 +127,52 @@ class MessageList extends StatelessWidget {
               );
             },
             child: bubble,
+          );
+        }
+
+        if (selectionMode || onStartSelection != null) {
+          final bool picked = selected.contains(i);
+          // 多选时气泡里的可选文本会把点击吃掉（它在监听自己的选择手势），
+          // 所以先把内容让出去，让这一层拿点击——这时候本来也不需要选字。
+          final Widget content = selectionMode ? IgnorePointer(child: bubble) : bubble;
+          bubble = GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: () {
+              if (selectionMode) {
+                onToggleSelected?.call(i);
+              } else {
+                onStartSelection?.call(i);
+              }
+            },
+            onTap: selectionMode ? () => onToggleSelected?.call(i) : null,
+            child: Stack(
+              children: <Widget>[
+                if (picked)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ColoredBox(
+                        color: AppPalette.primary.withValues(alpha: .10),
+                      ),
+                    ),
+                  ),
+                content,
+                if (selectionMode)
+                  Positioned(
+                    top: 6,
+                    left: mine ? null : 10,
+                    right: mine ? 10 : null,
+                    child: IgnorePointer(
+                      child: Icon(
+                        picked
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked,
+                        size: 18,
+                        color: picked ? AppPalette.primary : AppPalette.text3,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           );
         }
 

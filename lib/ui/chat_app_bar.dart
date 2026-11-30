@@ -25,6 +25,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.comfyOnline,
     required this.onNewChat,
     required this.onSettings,
+    this.onMultiSelect,
   });
 
   static const double height = 68;
@@ -44,6 +45,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   final VoidCallback onNewChat;
   final VoidCallback onSettings;
+
+  /// 进多选：勾几条，一次复制成一段文本（报问题时贴给我）。
+  final VoidCallback? onMultiSelect;
 
   // 68 is the **content** height. Scaffold's `primary: true` path adds the
   // status-bar inset on top, so this widget must stay `primary`.
@@ -134,6 +138,14 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 icon: Icons.terminal_rounded,
                 tooltip: '指挥台（电脑上的 DSH）',
                 onPressed: onConsole!,
+              ),
+            ],
+            if (onMultiSelect != null) ...<Widget>[
+              const SizedBox(width: 4),
+              _ActionIcon(
+                icon: Icons.checklist_rounded,
+                tooltip: '多选复制',
+                onPressed: onMultiSelect,
               ),
             ],
             const SizedBox(width: 4),

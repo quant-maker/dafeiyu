@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle, AssetManifest;
+import 'package:flutter/services.dart' show rootBundle, AssetManifest, Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -23,6 +23,7 @@ import 'companion/skills.dart';
 import 'companion/usage.dart';
 import 'companion/initiative.dart';
 import 'companion/proactive_context.dart';
+import 'companion/transcript.dart';
 import 'companion/initiative_budget.dart';
 import 'comfy/comfy.dart';
 import 'comfy/comfy_page.dart';
@@ -51,6 +52,7 @@ import 'ui/composer.dart';
 import 'ui/empty_state.dart';
 import 'ui/layout.dart';
 import 'ui/message_list.dart';
+import 'ui/selection_bar.dart';
 import 'ui/overlays.dart';
 import 'ui/scrim.dart';
 import 'ui/surfaces.dart';
@@ -725,6 +727,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _busy = false;
   bool _listening = false;
   bool _waitingFirstToken = false;
+
+  /// 多选转发：长按任意一条进来，勾几条，一次复制成一段文本贴给别人。
+  bool _selecting = false;
+  final Set<int> _selected = <int>{};
   String? _error;
   String? _pendingImage;
   String _voiceHint = '';
@@ -4051,7 +4057,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return SceneStage(
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop && _selecting) _exitSelection();
+      },
+      child: SceneStage(
       enabled: _settings?.sceneEnabled ?? true,
       dim: _settings?.sceneDim ?? .42,
       image: _settings?.sceneImage ?? '',
@@ -4059,7 +4070,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBodyBehindAppBar: true,
-        appBar: ChatAppBar(
+        appBar: _selecting
+            ? SelectionBar(
+                selectedCount: _selected.length,
+                total: _copyableCount,
+                onExit: _exitSelection,
+                onSelectAll: _selectAllCopyable,
+                onCopy: _copySelected,
+              )
+            : ChatAppBar(
           title: '大肥鱼',
           status: _statusLine(),
           mood: _mood,
@@ -4070,6 +4089,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           comfyOnline: _comfyOnline,
           onNewChat: () => unawaited(_clear()),
           onSettings: _openSettings,
+          onMultiSelect: () => setState(() {
+            _selecting = true;
+            _selected.clear();
+          }),
         ),
         body: Stack(
           children: [
@@ -4139,7 +4162,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ],
         ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _errorBar() {
@@ -4171,7 +4195,60 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       controller: _scroll,
       avatarBase64: _settings?.avatar,
       userAvatarBase64: _settings?.userAvatar,
+      selectionMode: _selecting,
+      selected: _selected,
+      onToggleSelected: _toggleSelected,
     );
+  }
+
+  void _toggleSelected(int index) {
+    setState(() {
+      if (!_selected.remove(index)) _selected.add(index);
+      // 一条不剩就退出多选：停在空壳上没意义
+      if (_selected.isEmpty) _selecting = false;
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+  }
+
+  /// 勾选的几条（按时间顺序）拼成一段，进剪贴板。
+  Future<void> _copySelected() async {
+    if (_selected.isEmpty) return;
+    final indexes = _selected.toList()..sort();
+    final text = formatTranscript(<TranscriptLine>[
+      for (final i in indexes)
+        (role: _messages[i].role, content: _messages[i].content, at: _messages[i].at),
+    ]);
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    final count = indexes.length;
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已复制 $count 条，可以直接粘给我')),
+    );
+  }
+
+  /// 能勾的条数：只有图的、空的没什么可复制的。
+  int get _copyableCount =>
+      _messages.where((m) => m.content.trim().isNotEmpty).length;
+
+  void _selectAllCopyable() {
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(<int>[
+          for (var i = 0; i < _messages.length; i++)
+            if (_messages[i].content.trim().isNotEmpty) i,
+        ]);
+    });
   }
 
   void _openImage(String b64) {
