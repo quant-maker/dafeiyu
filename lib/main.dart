@@ -17,6 +17,8 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'companion/feed_fetch.dart';
 import 'companion/feed_inbox.dart';
 import 'companion/heartbeat.dart';
+import 'companion/sanitize.dart';
+import 'companion/search.dart';
 import 'companion/skills.dart';
 import 'companion/usage.dart';
 import 'companion/initiative.dart';
@@ -1571,6 +1573,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     {
       'type': 'function',
       'function': {
+        'name': 'search_web',
+        'description': '上网搜索。问到现在发生的事、某个人/公司/产品的近况、你拿不准的新闻时，先用它。'
+            '只给关键词（人名、公司名、事件），不要写成一句话。搜完你可以fetch_url打开具体网页看细节。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'query': {'type': 'string', 'description': '关键词，例如：唐飞虎 离职 月之暗面'},
+          },
+          'required': ['query'],
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
         'name': 'fetch_url',
         'description': '抓取一个网页的正文文字，用于回答需要上网查资料的问题。只接受 http/https 链接。',
         'parameters': {
@@ -1794,7 +1811,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (s.memoryEnabled) _digest,
       if (s.memoryEnabled) _timeline,
       '你可以调用这些工具：'
-          '① fetch_url 抓网页正文（查资料、看链接时用，别凭空猜网页内容）；'
+          '① search_web 上网搜（问到现在的事、某个人/公司/产品的近况、你拿不准的新闻，先搜再答，'
+          '只给关键词）；② fetch_url 抓网页正文（搜到链接想细看、或对方给了链接时用，别凭空猜网页内容）；'
           '② remember 把值得长期记住的事记下来（对方的偏好、约定、正在做的项目、重要经历），'
           '一条一句话，不要记流水账；'
           '③ draw 在主人电脑上的 ComfyUI 里画图，画好会自动出现在对话里；'
@@ -1892,16 +1910,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ];
 
     try {
-      for (var round = 0; round < 4; round++) {
+      // 同一轮里反复查同一个东西很常见，查过就直接告诉她"别重复了"，
+      // 别把 4 轮预算全烧在一个死链接上。
+      final seenCalls = <String>{};
+      for (var round = 0; round < 5; round++) {
         final result = await _streamTurn(s, convo, target);
         if (result.toolCalls.isEmpty) break;
 
         convo.add({'role': 'assistant', 'content': result.text, 'tool_calls': result.toolCalls});
+        var repeats = 0;
         for (final call in result.toolCalls) {
           final fn = (call['function'] ?? const {}) as Map;
           final name = (fn['name'] ?? '') as String;
           final rawArgs = (fn['arguments'] ?? '{}') as String;
           final id = (call['id'] ?? '') as String;
+          final key = '$name|$rawArgs';
+          if (!seenCalls.add(key)) {
+            repeats++;
+            convo.add({
+              'role': 'tool',
+              'tool_call_id': id,
+              'content': '这一步刚刚做过了，结果就在上面。直接用你已经拿到的信息回答，或者换个关键词，别再重复调用。',
+            });
+            continue;
+          }
           String output;
           try {
             final args = (jsonDecode(rawArgs.isEmpty ? '{}' : rawArgs) as Map).cast<String, dynamic>();
@@ -1912,6 +1944,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           convo.add({'role': 'tool', 'tool_call_id': id, 'content': output});
           if (mounted) setState(() => _activity = '');
         }
+        if (repeats == result.toolCalls.length) break;
+      }
+
+      // 有的模型会把 <tool_call> 当正文吐出来：先洗掉，再判断她到底说没说。
+      final cleaned = stripToolCallText(target.content);
+      if (cleaned != target.content) {
+        target.content = cleaned;
+        if (mounted) setState(() {});
+      }
+      // 工具跑完了却一个字没说：不能让她就这么消失。
+      if (target.content.trim().isEmpty) {
+        await _answerWithWhatWeHave(s, convo, target);
       }
 
       await _splitIntoSentences(target);
@@ -1961,6 +2005,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     }
     return target.content.trim();
+  }
+
+  /// 工具调完却没输出时的兜底：先让她关掉工具、用已有信息说一句话；
+  /// 还是不说，就替她留一句诚实话（沉默比说错话更糟）。
+  Future<void> _answerWithWhatWeHave(
+    Settings s,
+    List<Map<String, dynamic>> convo,
+    Message target,
+  ) async {
+    try {
+      convo.add({
+        'role': 'system',
+        'content': '现在不要调工具了。用你上面已经拿到的信息直接回答，一两句，别复述整个搜索结果。'
+            '如果什么有用的都没搜到，就直说没查到、顺口问一句他是不是记错了人名——不要沉默，也不要编。',
+      });
+      await _streamTurn(
+        s,
+        convo,
+        target,
+        allowTools: false,
+        maxTokens: 260,
+      );
+    } catch (e) {
+      debugPrint('[feiyu] rescue failed: $e');
+    }
+    final cleaned = stripToolCallText(target.content);
+    if (cleaned != target.content) target.content = cleaned;
+    if (target.content.trim().isNotEmpty) return;
+    target.content = '我搜了一下，没找到能对得上的东西……你再给我个关键词，或者人名说准点儿，我再试试。';
+    if (mounted) setState(() {});
   }
 
   Future<({String text, List<Map<String, dynamic>> toolCalls})> _streamTurn(
@@ -2031,7 +2105,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             if (reveal && mounted) {
               final elapsed = DateTime.now().difference(_revealStart).inMilliseconds;
               final allowed = (elapsed / 1000 * _charsPerSecond).round() + 8;
-              final raw = buffer.toString();
+              var raw = buffer.toString();
+              // 模型偶尔把 <tool_call> 当正文吐：别让它在气泡里闪一下再消失。
+              final cut = raw.indexOf('<tool_call');
+              if (cut >= 0) raw = raw.substring(0, cut);
               final visible = raw.length > allowed ? raw.substring(0, allowed) : raw;
               setState(() {
                 target.content = visible;
@@ -2234,6 +2311,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted) setState(() => _activity = '');
       return '已记住：$fact';
     }
+    if (name == 'search_web') {
+      final query = (args['query'] ?? '').toString().trim();
+      if (query.isEmpty) return '要搜什么？给我几个关键词';
+      if (mounted) setState(() => _activity = '正在搜：$query');
+      try {
+        final hits = await _searchWeb(query);
+        if (mounted) setState(() => _activity = '');
+        if (hits.news.isNotEmpty || hits.web.isNotEmpty) _gainSkill('research');
+        return formatSearchResult(query: query, news: hits.news, web: hits.web);
+      } catch (e) {
+        if (mounted) setState(() => _activity = '');
+        return '搜索没成功（$e）。别装作查过，直接说你现在查不到。';
+      }
+    }
     if (name != 'fetch_url') return '未知工具：$name';
     final url = (args['url'] ?? '').toString().trim();
     if (!url.startsWith('http://') && !url.startsWith('https://')) return '只支持 http/https 链接';
@@ -2247,6 +2338,42 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted) setState(() => _activity = '');
       return '抓取失败：$e';
     }
+  }
+
+  /// 搜索：Web 端走 server 的 /search 反代（浏览器抓不了跨域 RSS），
+  /// 手机端直接抓两条 RSS。
+  Future<({List<SearchHit> news, List<SearchHit> web})> _searchWeb(
+      String query) async {
+    if (kIsWeb) {
+      final url = '${Uri.base.origin}/search?q=${Uri.encodeQueryComponent(query)}';
+      final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) throw Exception('代理 HTTP ${res.statusCode}');
+      final data = (jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true)) as Map)
+          .cast<String, dynamic>();
+      List<SearchHit> parse(Object? raw) => ((raw as List?) ?? const <dynamic>[])
+          .map((e) => SearchHit.fromJson((e as Map).cast<String, dynamic>()))
+          .toList();
+      return (news: parse(data['news']), web: onlyRelevant(parse(data['web']), query));
+    }
+    final urls = searchUrls(query);
+    Future<String> grab(String u) async {
+      try {
+        final res = await http
+            .get(Uri.parse(u), headers: {'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)'})
+            .timeout(const Duration(seconds: 20));
+        if (res.statusCode != 200) return '';
+        return utf8.decode(res.bodyBytes, allowMalformed: true);
+      } catch (e) {
+        debugPrint('[feiyu] search fetch failed ($u): $e');
+        return '';
+      }
+    }
+
+    final got = await Future.wait(<Future<String>>[grab(urls[0]), grab(urls[1])]);
+    return (
+      news: parseGoogleNewsRss(got[0]),
+      web: onlyRelevant(parseBingRss(got[1]), query),
+    );
   }
 
   Future<String> _fetchPage(String url) async {

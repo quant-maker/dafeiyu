@@ -295,10 +295,162 @@ function handleComfyCtl(req, res) {
   res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('unknown comfyctl action')
 }
 
+// 搜索：浏览器抓不了跨域的 RSS，所以由这台机器代抓、解析成 JSON。
+// 和 lib/companion/search.dart 的解析口径保持一致（新闻 title 尾巴带「 - 来源」）。
+function grabXml(url, depth = 0) {
+  return new Promise((resolve) => {
+    const client = url.startsWith('https') ? https : http
+    const req = client.get(
+      url,
+      {
+        headers: {
+          'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)',
+          accept: 'application/rss+xml,text/xml,*/*',
+        },
+        timeout: 15000,
+      },
+      (up) => {
+        // 必应会把 www 重定向到 cn.bing.com，不跟着走就什么都拿不到。
+        if (up.statusCode >= 300 && up.statusCode < 400 && up.headers.location && depth < 3) {
+          up.resume()
+          const next = new URL(up.headers.location, url).toString()
+          return resolve(grabXml(next, depth + 1))
+        }
+        if (up.statusCode !== 200) {
+          up.resume()
+          return resolve('')
+        }
+        const chunks = []
+        let size = 0
+        up.on('data', (c) => {
+          if (size < 400000) {
+            chunks.push(c)
+            size += c.length
+          }
+        })
+        up.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+      },
+    )
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', () => resolve(''))
+  })
+}
+
+function xmlText(raw) {
+  let s = String(raw || '').trim()
+  if (s.startsWith('<![CDATA[') && s.endsWith(']]>')) s = s.slice(9, -3)
+  s = s.replace(/<[^>]*>/g, '')
+  return s
+    .replace(/&#39;/g, "'")
+    .replace(/&#8217;/g, '’')
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function tagOf(block, name) {
+  const start = block.indexOf('<' + name + '>')
+  if (start < 0) return ''
+  const end = block.indexOf('</' + name + '>', start)
+  if (end < 0) return ''
+  return block.slice(start + name.length + 2, end)
+}
+
+function itemsOf(xml) {
+  const out = []
+  let from = 0
+  for (;;) {
+    const start = xml.indexOf('<item>', from)
+    if (start < 0) break
+    let end = xml.indexOf('</item>', start)
+    if (end < 0) end = xml.length
+    out.push(xml.slice(start + 6, end))
+    from = end
+  }
+  return out
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).host.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+function whenOf(pubDate) {
+  const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+  const parts = String(pubDate || '').replace(/,/g, ' ').split(/\s+/)
+  if (parts.length < 4) return ''
+  const day = parseInt(parts[1], 10)
+  const month = months.indexOf(String(parts[2] || '').toLowerCase()) + 1
+  if (!day || month <= 0) return ''
+  return String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0')
+}
+
+function parseNews(xml, limit = 6) {
+  const hits = []
+  for (const block of itemsOf(xml)) {
+    let title = xmlText(tagOf(block, 'title'))
+    if (!title) continue
+    let source = ''
+    const dash = title.lastIndexOf(' - ')
+    if (dash > 8) {
+      source = title.slice(dash + 3).trim()
+      title = title.slice(0, dash).trim()
+    }
+    const link = xmlText(tagOf(block, 'link'))
+    const url = /^https?:\/\//.test(link) && !link.includes('news.google.com') ? link : ''
+    if (!source) source = hostOf(url)
+    hits.push({ title, source, url, when: whenOf(tagOf(block, 'pubDate')) })
+    if (hits.length >= limit) break
+  }
+  return hits
+}
+
+function parseWeb(xml, query, limit = 5) {
+  const tokens = String(query || '')
+    .split(/[\s,，、]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+  const hits = []
+  for (const block of itemsOf(xml)) {
+    const title = xmlText(tagOf(block, 'title'))
+    const link = xmlText(tagOf(block, 'link'))
+    if (!title || !/^https?:\/\//.test(link)) continue
+    // 必应中文爱塞泛结果（搜人给你「唐朝」「唐 EV」），关键词不在标题里的丢掉。
+    if (tokens.length && !tokens.some((t) => title.toLowerCase().includes(t))) continue
+    hits.push({ title, source: hostOf(link), url: link, when: '' })
+    if (hits.length >= limit) break
+  }
+  return hits
+}
+
+async function searchWeb(req, res) {
+  const u = new URL(req.url || '/', 'http://127.0.0.1')
+  const q = (u.searchParams.get('q') || '').trim()
+  if (!q) {
+    res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+    return res.end(JSON.stringify({ error: 'q required' }))
+  }
+  const enc = encodeURIComponent(q)
+  const [newsXml, webXml] = await Promise.all([
+    grabXml(`https://news.google.com/rss/search?q=${enc}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`),
+    grabXml(`https://www.bing.com/search?format=rss&q=${enc}&count=5`),
+  ])
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(JSON.stringify({ news: parseNews(newsXml), web: parseWeb(webXml, q) }))
+}
+
 const server = http.createServer((req, res) => {
   if ((req.url || '').startsWith('/v1/') || req.url === '/v1') return proxyApi(req, res)
   if ((req.url || '').startsWith('/comfyctl')) return handleComfyCtl(req, res)
   if ((req.url || '').startsWith('/comfy')) return proxyComfy(req, res)
+  if ((req.url || '').startsWith('/search')) return searchWeb(req, res)
   if ((req.url || '').startsWith('/fetch')) return fetchPage(req, res)
   if (req.url === '/healthz') return res.writeHead(200).end('ok')
   return serveStatic(req, res)

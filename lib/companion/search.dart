@@ -1,0 +1,209 @@
+/// 上网搜东西：把 RSS 搜索结果的 XML 变成能塞进提示词的一小段话。
+///
+/// 纯函数（见 test/search_test.dart）：App 端直接抓、Web 端走 server 的
+/// /search 反代，两条路都落到同一个 [SearchHit] 上。
+library;
+
+class SearchHit {
+  const SearchHit({
+    required this.title,
+    this.source = '',
+    this.url = '',
+    this.when = '',
+  });
+
+  final String title;
+
+  /// 媒体名 / 站点名，比如「虎嗅网」「baike.baidu.com」。
+  final String source;
+
+  /// 原始链接。Google News 给的是跳转链接，抓不到正文，所以留空。
+  final String url;
+
+  /// 只保留 MM-DD，跨年也够用；不知道就空着。
+  final String when;
+
+  Map<String, String> toJson() => <String, String>{
+        'title': title,
+        'source': source,
+        'url': url,
+        'when': when,
+      };
+
+  factory SearchHit.fromJson(Map<String, dynamic> json) => SearchHit(
+        title: (json['title'] ?? '').toString(),
+        source: (json['source'] ?? '').toString(),
+        url: (json['url'] ?? '').toString(),
+        when: (json['when'] ?? '').toString(),
+      );
+
+  @override
+  String toString() => 'SearchHit($title | $source | $when | $url)';
+}
+
+/// Google News 的 RSS：标题后面带「 - 来源」，链接是 news.google.com 的跳转。
+/// 跳转要 JS 才能落地，抓不到正文，所以 url 留空——宁可没有链接，也别给她
+/// 一个打不开的地址让她以为能引用。
+List<SearchHit> parseGoogleNewsRss(String xml, {int limit = 6}) {
+  final hits = <SearchHit>[];
+  for (final block in _items(xml)) {
+    var title = _xmlText(_tag(block, 'title'));
+    if (title.isEmpty) continue;
+    var source = '';
+    final dash = title.lastIndexOf(' - ');
+    if (dash > 8) {
+      source = title.substring(dash + 3).trim();
+      title = title.substring(0, dash).trim();
+    }
+    final link = _xmlText(_tag(block, 'link'));
+    final url = link.startsWith('http') && !link.contains('news.google.com') ? link : '';
+    if (source.isEmpty) source = _hostOf(url);
+    hits.add(SearchHit(
+      title: title,
+      source: source,
+      url: url,
+      when: _whenOf(_xmlText(_tag(block, 'pubDate'))),
+    ));
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/// Bing 网页搜索的 RSS：链接是原站，没有时间。
+List<SearchHit> parseBingRss(String xml, {int limit = 6}) {
+  final hits = <SearchHit>[];
+  for (final block in _items(xml)) {
+    final title = _xmlText(_tag(block, 'title'));
+    final link = _xmlText(_tag(block, 'link'));
+    if (title.isEmpty || !link.startsWith('http')) continue;
+    hits.add(SearchHit(title: title, source: _hostOf(link), url: link));
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/// 只留下标题真的沾边的网页结果。
+///
+/// 必应中文搜索爱塞泛结果：搜「唐飞虎」能给你「唐朝_百度百科」「唐 EV」。
+/// 关键词一个都不出现在标题里的，就别拿去浪费她的上下文和你的信任。
+List<SearchHit> onlyRelevant(List<SearchHit> hits, String query) {
+  final tokens = query
+      .split(RegExp(r'[\s,，、，]+'))
+      .map((t) => t.trim().toLowerCase())
+      .where((t) => t.isNotEmpty)
+      .toList();
+  if (tokens.isEmpty) return hits;
+  final kept = hits.where((h) {
+    final title = h.title.toLowerCase();
+    return tokens.any((t) => title.contains(t));
+  }).toList();
+  return kept;
+}
+
+/// 要抓的两条 RSS（顺序固定：先新闻、再网页）。
+List<String> searchUrls(String query, {int newsLimit = 6, int webLimit = 5}) {
+  final q = Uri.encodeQueryComponent(query.trim());
+  return <String>[
+    'https://news.google.com/rss/search?q=$q&hl=zh-CN&gl=CN&ceid=CN:zh-Hans',
+    'https://www.bing.com/search?format=rss&q=$q&count=$webLimit',
+  ];
+}
+
+/// 拼成一段给模型看的话。宁可短，别把上下文塞满。
+String formatSearchResult({
+  required String query,
+  required List<SearchHit> news,
+  required List<SearchHit> web,
+}) {
+  if (news.isEmpty && web.isEmpty) {
+    return '搜「${query.trim()}」没有任何结果。要么换个关键词，要么直说没查到——别编。';
+  }
+  final buffer = StringBuffer('搜「${query.trim()}」的结果：');
+  if (news.isNotEmpty) {
+    buffer..writeln()..writeln('新闻（按相关度，只到标题这一级）：');
+    for (var i = 0; i < news.length; i++) {
+      final h = news[i];
+      final meta = <String>[if (h.source.isNotEmpty) h.source, if (h.when.isNotEmpty) h.when].join(' · ');
+      buffer.writeln('${i + 1}. ${h.title}${meta.isEmpty ? '' : '（$meta）'}');
+    }
+  }
+  if (web.isNotEmpty) {
+    buffer
+      ..writeln()
+      ..writeln('可直接抓取的网页（要细节就 fetch_url 打开）：');
+    var n = news.length;
+    for (final h in web) {
+      n++;
+      buffer.writeln('$n. ${h.title} —— ${h.source}');
+      buffer.writeln('   ${h.url}');
+    }
+  }
+  buffer.writeln('新闻条目没有原始链接，别替它编一个网址；细节以你抓到的网页原文为准。');
+  return buffer.toString().trim();
+}
+
+// ---------------- 内部：很小的 XML 处理，不引依赖 ----------------
+
+Iterable<String> _items(String xml) {
+  final out = <String>[];
+  var from = 0;
+  while (true) {
+    final start = xml.indexOf('<item>', from);
+    if (start < 0) break;
+    var end = xml.indexOf('</item>', start);
+    if (end < 0) end = xml.length;
+    out.add(xml.substring(start + 6, end));
+    from = end;
+  }
+  return out;
+}
+
+String _tag(String block, String name) {
+  final start = block.indexOf('<$name>');
+  if (start < 0) return '';
+  final end = block.indexOf('</$name>', start);
+  if (end < 0) return '';
+  return block.substring(start + name.length + 2, end);
+}
+
+/// 去掉 CDATA / 标签 / 实体。
+String _xmlText(String raw) {
+  var s = raw.trim();
+  if (s.startsWith('<![CDATA[') && s.endsWith(']]>')) {
+    s = s.substring(9, s.length - 3);
+  }
+  s = s.replaceAll(RegExp(r'<[^>]*>'), '');
+  s = s
+      .replaceAll('&#39;', "'")
+      .replaceAll('&#8217;', '’')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&');
+  return s.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+String _hostOf(String url) {
+  if (url.isEmpty) return '';
+  try {
+    final host = Uri.parse(url).host;
+    return host.startsWith('www.') ? host.substring(4) : host;
+  } catch (_) {
+    return '';
+  }
+}
+
+/// 'Sun, 29 Nov 2026 15:01:04 GMT' → '11-29'。
+String _whenOf(String pubDate) {
+  const months = <String>[
+    'jan', 'feb', 'mar', 'apr', 'may', 'jun',
+    'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+  ];
+  final parts = pubDate.replaceAll(',', ' ').split(RegExp(r'\s+'));
+  if (parts.length < 4) return '';
+  final day = int.tryParse(parts[1]);
+  final month = months.indexOf(parts[2].toLowerCase()) + 1;
+  if (day == null || month <= 0) return '';
+  return '${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+}
