@@ -1823,12 +1823,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     int cut = last + 1;
     if (last >= 0 && _messages[last].role == 'user') cut = last;
     DateTime? previous;
+    DateTime? lastUser;
+    DateTime? lastMine;
     for (int i = cut - 1; i >= 0; i--) {
       final Message m = _messages[i];
-      if (m.content.trim().isNotEmpty || m.imageBase64 != null) {
-        previous = m.at;
-        break;
+      if (m.content.trim().isEmpty && m.imageBase64 == null) continue;
+      previous ??= m.at;
+      if (m.role == 'user') {
+        lastUser ??= m.at;
+      } else {
+        lastMine ??= m.at;
       }
+      if (lastUser != null && lastMine != null) break;
     }
 
     final List<RecentTurn> recent = <RecentTurn>[
@@ -1837,7 +1843,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           RecentTurn(m.at, mine: m.role != 'user', text: m.content),
     ];
 
-    return timeContextLine(now: now, previous: previous, recent: recent);
+    return timeContextLine(
+      now: now,
+      previous: previous,
+      lastUser: lastUser,
+      lastMine: lastMine,
+      recent: recent,
+    );
   }
 
   /// 主动开口：她得知道自己有这个能力、现在卡在哪一步，才不会反问
@@ -2022,18 +2034,42 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             .toList();
         final tail = usable.length > 30 ? usable.sublist(usable.length - 30) : usable;
         final lastImage = tail.lastIndexWhere((m) => m.imageBase64 != null);
+        final DateTime now = DateTime.now();
+        // 每条老消息前面带一截〔日期 钟点〕：她才能回答「我上上上条是什么时候发的」。
+        // 以前只有最近六条的摘要带时间，再往前全是裸文本，她只能认输。
+        Map<String, dynamic> withStamp(Map<String, dynamic> json, Message m) {
+          final String stamp = stampPrefix(m.at, now);
+          if (stamp.isEmpty) return json;
+          final Object? content = json['content'];
+          if (content is String) return {...json, 'content': '$stamp$content'};
+          if (content is List) {
+            return {
+              ...json,
+              'content': [
+                for (final part in content)
+                  if (part is Map && part['type'] == 'text')
+                    {...part, 'text': '$stamp${part['text'] ?? ''}'}
+                  else
+                    part,
+              ],
+            };
+          }
+          return json;
+        }
+
         return [
           for (var i = 0; i < tail.length; i++)
             if (i == lastImage &&
                 tail[i].imageBase64 != null &&
                 isUsableImageBase64(tail[i].imageBase64!))
-              tail[i].toJson()
+              withStamp(tail[i].toJson(), tail[i])
             else if (tail[i].imageBase64 == null)
-              tail[i].toJson()
+              withStamp(tail[i].toJson(), tail[i])
             else
               {
                 'role': tail[i].role,
-                'content': '${tail[i].content}（这里原本有一张图，历史里已省略）',
+                'content':
+                    '${stampPrefix(tail[i].at, now)}${tail[i].content}（这里原本有一张图，历史里已省略）',
               },
         ];
       })(),

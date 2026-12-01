@@ -62,6 +62,19 @@ String shortStamp(DateTime t) {
   return '${t.month}月${t.day}日 ${_two(t.hour)}:${_two(t.minute)}';
 }
 
+/// 消息正文前的那一小截时间戳。
+///
+/// 十分钟以内的消息不加（那会儿「刚才」本来就没歧义），其余的加上日期和钟点：
+/// 只有 30 条尾巴进了上下文，没有时间戳的话，隔夜的分不清是哪天的。
+String stampPrefix(DateTime at, DateTime now) {
+  final Duration gap = now.difference(at);
+  if (!gap.isNegative && gap.inMinutes < 10) return '';
+  if (relativeDay(at, now) == '今天') {
+    return '〔今天 ${_two(at.hour)}:${_two(at.minute)}〕';
+  }
+  return '〔${shortStamp(at)}〕';
+}
+
 /// One line of the recent-timeline block.
 class RecentTurn {
   const RecentTurn(this.at, {required this.mine, required this.text});
@@ -80,13 +93,33 @@ class RecentTurn {
 String timeContextLine({
   required DateTime now,
   DateTime? previous,
+  DateTime? lastUser,
+  DateTime? lastMine,
   List<RecentTurn> recent = const <RecentTurn>[],
 }) {
   final StringBuffer buf = StringBuffer('现在是 ${clockLine(now)}。');
 
   if (previous != null) {
-    buf.write('上次说话是${relativeDay(previous, now)}${dayPart(previous)}'
+    buf.write('上次有来往是${relativeDay(previous, now)}${dayPart(previous)}'
         '（${shortStamp(previous)}，${humanGap(now.difference(previous))}）。');
+  }
+  // 这两个要分开报：他沉默多久，得看「他上次开口」，不是看你自己最后那条。
+  // 以前只报「上次有来往」，遇上「你先自言自语一句、他隔一天才回来」，
+  // 模型就会以为他刚刚才没声，把隔夜说成「刚才」。
+  if (lastUser != null) {
+    buf.write('他上次开口是${relativeDay(lastUser, now)}${dayPart(lastUser)}'
+        '（${shortStamp(lastUser)}，${humanGap(now.difference(lastUser))}）。');
+  }
+  if (lastMine != null) {
+    final bool after = lastUser == null || lastMine.isAfter(lastUser);
+    buf.write('你自己上次说话是${relativeDay(lastMine, now)}${dayPart(lastMine)}'
+        '（${shortStamp(lastMine)}，${humanGap(now.difference(lastMine))}）'
+        '${after ? '，在他上一条之后——也就是说这段时间是他没接你' : ''}。');
+  }
+  if (lastUser != null && now.difference(lastUser) >= const Duration(hours: 8)) {
+    buf.write('他这一觉/这一忙隔了挺久（${humanGap(now.difference(lastUser))}），'
+        '别当成他刚放下手机；开口第一句该把这段时间认下来（「昨天那么晚说睡就睡了」这种），'
+        '而不是接着说刚才那句。');
   }
 
   if (recent.length > 1) {
@@ -102,9 +135,10 @@ String timeContextLine({
     buf.write('。');
   }
 
-  buf.write('对话记录里的消息不带时间戳，按上面的时间判断先后和间隔：'
+  buf.write('对话记录里，超过十分钟的消息前面带了〔日期 钟点〕，那是它发出来的时间，'
+      '照它算先后和间隔；「刚才」只能用在十分钟以内。'
       '别把几天前的事说成「刚才」，别在深夜说「早上好」；'
-      '对方问几点、几号、多久没聊，就照这里答，不确定就别编。');
+      '对方问几点、几号、多久没聊、某条消息是什么时候发的，就照这里和那些时间戳答，不确定就别编。');
   return buf.toString();
 }
 

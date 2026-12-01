@@ -50,10 +50,43 @@ void main() {
       ],
     );
     expect(block, startsWith('现在是 2026年11月27日 周五 10:23（上午）。'));
-    expect(block, contains('上次说话是昨天晚上（11月26日 22:03，12 小时前）。'));
+    expect(block, contains('上次有来往是昨天晚上（11月26日 22:03，12 小时前）。'));
     expect(block, contains('最近几条消息的时间：11月26日 22:00 对方：我先睡啦；'
         '11月26日 22:03 你：晚安；11月27日 10:23 对方：早。'));
     expect(block, contains('别在深夜说「早上好」'));
+  });
+
+  test('隔夜之后不许把 19 小时说成「刚才」：他上次开口和我的上一条分开报', () {
+    // 这就是主人抓到的那个例子：昨晚 23:00 之后没人说话，今天 13:24 她自己说了一句
+    // 「中午了，你吃了吗」，14:33 主人回来。以前只报「上次有来往 = 13:24（1 小时前）」，
+    // 她就以为主人刚放下手机，回一句「我刚问完你就没声了」。
+    final DateTime now = DateTime(2026, 12, 1, 14, 33);
+    final String block = timeContextLine(
+      now: now,
+      previous: DateTime(2026, 12, 1, 13, 24),
+      lastUser: DateTime(2026, 11, 30, 23, 0),
+      lastMine: DateTime(2026, 12, 1, 13, 24),
+    );
+    expect(block, contains('他上次开口是昨天深夜（11月30日 23:00，15 小时前）'));
+    expect(block, contains('你自己上次说话是今天下午（12月1日 13:24，1 小时前）'));
+    expect(block, contains('别当成他刚放下手机'));
+    expect(block, contains('「刚才」只能用在十分钟以内'));
+  });
+
+  test('我自己在他之后开口过，要标出来是我在等', () {
+    final String block = timeContextLine(
+      now: DateTime(2026, 12, 1, 14, 33),
+      lastUser: DateTime(2026, 12, 1, 14, 20),
+      lastMine: DateTime(2026, 12, 1, 14, 26),
+    );
+    expect(block, contains('在他上一条之后——也就是说这段时间是他没接你'));
+  });
+
+  test('消息时间戳：十分钟内不加，今天只给钟点，隔天给日期', () {
+    final DateTime now = DateTime(2026, 12, 1, 14, 33);
+    expect(stampPrefix(DateTime(2026, 12, 1, 14, 30), now), '');
+    expect(stampPrefix(DateTime(2026, 12, 1, 13, 24), now), '〔今天 13:24〕');
+    expect(stampPrefix(DateTime(2026, 11, 30, 23, 0), now), '〔11月30日 23:00〕');
   });
 
   test('with no history the block only states the clock', () {
