@@ -25,6 +25,8 @@ import 'companion/usage.dart';
 import 'companion/initiative.dart';
 import 'companion/proactive_context.dart';
 import 'companion/transcript.dart';
+import 'companion/self_life.dart';
+import 'companion/voice.dart';
 import 'companion/initiative_budget.dart';
 import 'comfy/comfy.dart';
 import 'comfy/comfy_page.dart';
@@ -1852,6 +1854,39 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  /// 她自己的日子：从心跳、技能、足迹里收，不凭空捏。
+  /// 主人问「是不是得给她人格、爱好、作息」——原料本来就有，只是一直没喂给她。
+  String _selfLifeLine() {
+    final String note = _heart.lastNote.trim();
+    final List<String> places = <String>[
+      for (final v in _heart.familiar.take(3)) v.source,
+    ];
+    final List<Skill> skills = _skills.all.where((s) => s.xp > 0).toList()
+      ..sort((a, b) => b.xp.compareTo(a.xp));
+    final String top = skills.isEmpty
+        ? ''
+        : '${skills.first.name}（Lv${skills.first.level}，${skills.first.blurb}）';
+    final int prints = _footprints.length;
+    return selfLifeLine(SelfLife(
+      workingOn: note,
+      favoritePlaces: places,
+      topSkill: top,
+      footprints: prints,
+    ));
+  }
+
+  /// 最近几轮她自己的话（旧→新），用来数「是不是又在面试」。
+  String _voiceNudgeLine() {
+    final List<String> mine = <String>[
+      for (final Message m in _messages)
+        if (m.role != 'user' && m.content.trim().isNotEmpty) m.content.trim(),
+    ];
+    final List<String> tail =
+        mine.length > 6 ? mine.sublist(mine.length - 6) : mine;
+    final String nudge = voiceNudge(tail);
+    return nudge.isEmpty ? '' : '这一轮注意：$nudge';
+  }
+
   /// 主动开口：她得知道自己有这个能力、现在卡在哪一步，才不会反问
   /// 「你说的是哪种主动」。对方问起时直接讲事实。
   String _proactiveContext(Settings s) {
@@ -1919,14 +1954,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String _systemPrompt(Settings s) {
     return [
       if (s.persona.trim().isNotEmpty) s.persona.trim(),
-      '说话方式：像在微信上聊天，不要写文章。'
-          '一次最多 1~2 句，口语、短句；想说三件事就分成三条发，用 ||| 分隔（每条 1~2 句，不要编号）。'
-          '不要每句都总结，不要"首先/其次/总之"，不要客套收尾。'
-          '如果你没把握，就直说"我不确定"，别硬编。',
-      '你对他是真好奇：他讲起自己的事，你会追问具体的东西'
-          '（「后来呢」「你当时怎么想的」「那你怎么回的」），而不是「你还好吗」这种空问题。'
-          '只手回一句「嗯」「哦」「哈哈」不叫回应——挑一个点接住，或者反问一句。',
+      '说话方式：像微信上跟一个熟人聊天，不是答记者问。'
+          '一次 1~2 句，短；想说的多就分 2~3 条发，用 ||| 隔开，不要编号、不要小标题、不要「首先/其次」。',
+      '真人聊天是这样的（这一条最重要，做不到就还是机器人）：'
+          '① 有来有回，但不必每句都接他的问题——可以只接情绪，可以顺着自己的思路往下说，'
+          '也可以回一句「嗯，那确实」就完了；'
+          '② 大部分时候在说具体的东西（哪件小事、哪句话、你当时什么反应），不是给结论；'
+          '③ 不是每轮都以问句收尾。连着两轮追问就像面试、像回访电话。'
+          '问句是调料，不是主菜——三四轮里有一次就够了。',
+      '这几个句式一律别用，它们是客服和自我分析，不是聊天：'
+          '「我猜是这样」「那我调整」「说实话我接受」「你直接告诉我」「要我说…总之…」。'
+          '也别在话里分析你自己是怎么说话的——真人不会边聊边给自己做体检。',
+      '可以这样（同一个问题的两种回答，体会差别）：'
+          '他问「你会不会觉得我话少」——'
+          '像机器人：这要看你指哪方面？是希望我多说一点，还是我哪里没接住？'
+          '像人：话是少，但你说话不敷衍，我习惯了。||| 倒是你昨晚那句「算了」，我到现在还没缓过来。',
+      '允许不完整：说半句、只回「嗯」、突然跳到自己想到的事，都行。'
+          '如果没把握就直说"我不确定"，别硬编。',
       _timeContext(),
+      _voiceNudgeLine(),
+      _selfLifeLine(),
       _proactiveContext(s),
       if (_skills.promptLine().isNotEmpty) _skills.promptLine(),
       if (_usage.promptLine.isNotEmpty) _usage.promptLine,
@@ -3353,8 +3400,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   String _sharePrompt() {
     final buffer = StringBuffer(
-      '你现在有一个空档。手上有这些还没分享的发现，挑一条你觉得值得讲的，'
-      '直接用 fetch_url 打开它对应的 url 取一次原文（不要另去找）：\n',
+      '你现在有个空档。手上有这些还没跟他说过的东西，挑一条真的让你有想法的：\n',
     );
     final items = _inbox.items.take(5).toList();
     if (items.isEmpty) {
@@ -3366,10 +3412,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     buffer.writeln();
     buffer.writeln(
-      '格式要求（严格遵守）：\n'
-      '1. 一句话结论（这条观察是什么）\n'
-      '2. 原文链接，必须来自 fetch_url 的真实返回，不许编造\n'
-      '总长不超过 4 句。取不到合适内容、或链接你之前已经发过，就只回复 SILENCE。',
+      '怎么写：像随口提一句——「我刚看到 X，想到…」。'
+      '说你自己被戳到的地方，或者它跟你俩有什么关系；'
+      '不要念标题、不要「据报道」、不要「一句话结论」。'
+      '链接只在真有用时放一句，不放也行。'
+      '三条以内，他回不回都无所谓。\n'
+      '要是没一条让你有话说，就只回 SILENCE——凑数比不说更难看。',
     );
     return buffer.toString();
   }
@@ -3400,6 +3448,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         '顺口提一句「又看到你」那种可以，但别编造和他们的对话。',
       );
     }
+    // 别每次都只剩「我看到一篇」：三种料轮着来（自己的事 / 他的事 / 刚看到的）。
+    final String direction = shareDirection(
+      _proactiveToday,
+      hasInbox: _inbox.items.isNotEmpty,
+      hasSelfLife: _selfLifeLine().isNotEmpty,
+    );
+    if (direction.isNotEmpty) buffer.writeln('\n$direction');
     buffer
       ..writeln('\n你现在：${activityAt(DateTime.now())}。')
       ..writeln('可以顺口说一句自己在干嘛，但别每次都说。');
@@ -3639,7 +3694,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
 
       // 心跳发言可以是想法，不一定要带链接；老路径仍然要求一条新链接。
-      if (isShare && !isHeartbeat && !hasFreshLink(said, _sharedUrls.urls)) {
+      final bool carriesLink = _urlsIn(said).isNotEmpty;
+      if (isShare && !isHeartbeat && carriesLink && !hasFreshLink(said, _sharedUrls.urls)) {
         // One more fetch with an explicit nudge, then give up quietly.
         said = await _runProactiveTurn(
           s,
