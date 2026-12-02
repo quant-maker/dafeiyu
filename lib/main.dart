@@ -25,6 +25,7 @@ import 'companion/usage.dart';
 import 'companion/initiative.dart';
 import 'companion/proactive_context.dart';
 import 'companion/transcript.dart';
+import 'companion/turn_status.dart';
 import 'companion/changelog.dart';
 import 'companion/self_life.dart';
 import 'companion/voice.dart';
@@ -759,6 +760,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   http.Client? _client;
   int _turnsSinceDigest = 0;
   String _activity = '';
+  /// 这一轮走到哪一步、什么时候开始的——状态行靠它算秒数。
+  TurnPhase _phase = TurnPhase.thinking;
+  DateTime? _busySince;
+  Timer? _statusTick;
+  bool _cancelRequested = false;
   DateTime _revealStart = DateTime.now();
   static const _charsPerSecond = 46.0;
   final Random _rng = Random();
@@ -2060,6 +2066,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _error = null;
       _busy = true;
+    _busySince = DateTime.now();
+    _phase = TurnPhase.thinking;
+    _cancelRequested = false;
+    _statusTick?.cancel();
+    _statusTick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _busy) setState(() {});
+    });
       _waitingFirstToken = true;
       _pendingImage = null;
       _messages.add(Message('user', text.isEmpty ? '（看这张图）' : text, imageBase64: image));
@@ -2179,13 +2192,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
       }
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted && !_cancelRequested) setState(() => _error = '$e');
     } finally {
       _client?.close();
       _client = null;
       if (mounted) {
         setState(() {
           _busy = false;
+      _busySince = null;
+      _statusTick?.cancel();
+      _statusTick = null;
           _waitingFirstToken = false;
           _activity = '';
           if (target.content.trim().isEmpty &&
@@ -2377,6 +2393,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<String> _execTool(String name, Map<String, dynamic> args) async {
+    if (mounted) {
+      setState(() {
+        _phase = phaseForTool(name);
+        _activity = '';
+      });
+    }
     if (name == 'footprint') {
       final title = (args['title'] ?? '').toString().trim();
       final body = (args['body'] ?? '').toString().trim();
@@ -3910,6 +3932,72 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _scrollToEnd(animate: false);
   }
 
+  /// 现在这一步：老格式的 `_activity` 也认。
+  TurnStatus _turnStatus() {
+    final ({TurnPhase phase, String detail}) parsed = parseActivity(_activity);
+    final DateTime? since = _busySince;
+    return turnStatus(
+      phase: parsed.detail.isEmpty && _phase != TurnPhase.thinking
+          ? _phase
+          : parsed.phase,
+      elapsed: since == null ? Duration.zero : DateTime.now().difference(since),
+      detail: parsed.detail,
+    );
+  }
+
+  /// 手动叫停：关掉在跑的请求，别再让她自言自语。
+  void _cancelTurn() {
+    if (!_busy) return;
+    setState(() {
+      _cancelRequested = true;
+      _activity = '';
+      _phase = TurnPhase.thinking;
+    });
+    // 关掉连接 → 流的读取会抛错 → 走 finally 收尾；错误不弹红条。
+    _client?.close();
+    _client = null;
+  }
+
+  /// 状态条：她现在在哪一步、过了多久、要不要停。
+  Widget _turnStatusBar() {
+    final TurnStatus st = _turnStatus();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 12, 6),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(strokeWidth: 1.6),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _cancelRequested ? '正在停…' : st.text,
+              key: const ValueKey('turn-status'),
+              style: AppType.caption.copyWith(
+                color: st.stuck ? AppPalette.danger : AppPalette.text2,
+              ),
+            ),
+          ),
+          if (_cancelRequested)
+            Text('等它断开', style: AppType.caption.copyWith(color: AppPalette.text3))
+          else
+            TextButton(
+              key: const ValueKey('turn-stop'),
+              onPressed: _cancelTurn,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                foregroundColor: st.stuck ? AppPalette.danger : AppPalette.text2,
+              ),
+              child: const Text('停止'),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// Visible diagnostics: tells you exactly which piece is missing.
   SceneMood get _mood {
     if (_busy) return _waitingFirstToken ? SceneMood.thinking : SceneMood.speaking;
@@ -3918,7 +4006,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   String _statusLine() {
-    if (_busy) return _activity.isNotEmpty ? _activity : '正在想…';
+    if (_busy) return _turnStatus().text;
     final s = _settings;
     if (s == null) return '加载设置中…';
     final keyState = s.apiKey.isEmpty ? 'key✗' : 'key✓${s.apiKey.length}';
@@ -4531,6 +4619,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
+                  if (_busy) _turnStatusBar(),
                   if (_pendingImage != null) _pendingImageBar(),
                   if (_listening) _listeningBar(),
                   if (_skillUp != null) _skillUpBar(),
