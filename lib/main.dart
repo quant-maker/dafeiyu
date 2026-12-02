@@ -25,6 +25,7 @@ import 'companion/usage.dart';
 import 'companion/initiative.dart';
 import 'companion/proactive_context.dart';
 import 'companion/transcript.dart';
+import 'companion/changelog.dart';
 import 'companion/self_life.dart';
 import 'companion/voice.dart';
 import 'companion/initiative_budget.dart';
@@ -729,6 +730,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _recordPath;
   MemoryStore? _store;
   String _factsPrompt = '';
+  /// 长期事实的条数：让她说「我记着你 N 件事」，而不是编个等级。
+  int _factCount = 0;
   String _digest = '';
   String _timeline = '';
   int _summarized = 0;
@@ -1974,6 +1977,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _timeContext(),
       _voiceNudgeLine(),
       _selfLifeLine(),
+      versionNote(
+        facts: _factCount,
+        footprints: _footprints.length,
+        memoryEnabled: s.memoryEnabled,
+      ),
       _proactiveContext(s),
       if (_skills.promptLine().isNotEmpty) _skills.promptLine(),
       if (_usage.promptLine.isNotEmpty) _usage.promptLine,
@@ -4049,9 +4057,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final prompt = await store.factsPrompt();
       final digest = await store.recentDigest();
       final timeline = await store.timelinePrompt();
+      final facts = await store.facts();
       if (!mounted) return;
       setState(() {
         _factsPrompt = prompt;
+        _factCount = facts.length;
         _digest = digest;
         _timeline = timeline;
       });
