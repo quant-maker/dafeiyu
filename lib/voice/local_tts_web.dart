@@ -14,6 +14,9 @@ class LocalTtsImpl {
     52: '云扬（男）',
   };
 
+  /// 和原生实现同步：界面用它算「约 N MB」，浏览器里没有模型就是 0。
+  static Future<int> downloadBytes() async => 0;
+
   Future<bool> get ready async => false;
 
   Future<void> download({void Function(double progress)? onProgress}) async {

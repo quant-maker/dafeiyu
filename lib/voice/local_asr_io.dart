@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
+import 'hosts.dart';
+
 class LocalAsrImpl {
   LocalAsrImpl._(this._dir, this.kind);
 
@@ -15,9 +17,10 @@ class LocalAsrImpl {
   final String kind; // 'dolphin' | 'sensevoice'
   sherpa.OfflineRecognizer? _recognizer;
 
+  /// 体积按 HuggingFace 上的真实字节数写，别写「大约」——差了 20 MB 会被当成骗人。
   static const models = <String, String>{
-    'dolphin': 'Dolphin 2025（99 MB，快）',
-    'sensevoice': 'SenseVoice（228 MB，方言更强）',
+    'dolphin': 'Dolphin 2025（104 MB，快）',
+    'sensevoice': 'SenseVoice（239 MB，方言更强）',
   };
 
   static const _urls = <String, String>{
@@ -27,13 +30,20 @@ class LocalAsrImpl {
         'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2',
   };
 
-  /// GitHub 在国内经常解析不了；hf-mirror 上有同样两份文件，直接按文件下。
-  static const _mirrors = <String, String>{
-    'dolphin':
-        'https://hf-mirror.com/csukuangfj/sherpa-onnx-dolphin-base-ctc-multi-lang-int8-2025-04-02/resolve/main',
-    'sensevoice':
-        'https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main',
+  static const _repos = <String, String>{
+    'dolphin': 'csukuangfj/sherpa-onnx-dolphin-base-ctc-multi-lang-int8-2025-04-02',
+    'sensevoice': 'csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17',
   };
+
+  /// 每个模型就两个文件；大小用来算进度，也用来发现「下了一半」。
+  static const _fileSizes = <String, Map<String, int>>{
+    'dolphin': <String, int>{'model.int8.onnx': 103729802, 'tokens.txt': 504662},
+    'sensevoice': <String, int>{'model.int8.onnx': 239233841, 'tokens.txt': 315894},
+  };
+
+  /// 这个模型要下多少字节（界面上的「约 N MB」也该用它）。
+  static int downloadBytes(String kind) =>
+      _fileSizes[kind]!.values.fold<int>(0, (int a, int b) => a + b);
 
   static Future<LocalAsrImpl> create({String kind = 'dolphin'}) async {
     final base = await getApplicationSupportDirectory();
@@ -47,28 +57,44 @@ class LocalAsrImpl {
 
   Future<bool> get ready async => await _model.exists() && await _tokens.exists();
 
-  /// Mirror first (reachable in China), GitHub bundle as the fallback.
+  /// 先按文件从镜像清单里下（哪台通用哪台），实在不行再退到 GitHub 整包。
+  ///
+  /// 2026-12 实测 hf-mirror 已经整站 308 跳回 huggingface.co，
+  /// 所以这里不再假设某一台主机一定通，而是一台台试，并把失败原因带出来。
   Future<void> download({void Function(double progress)? onProgress}) async {
+    final pool = HostPool(_repos[kind]!);
+    final Map<String, int> sizes = _fileSizes[kind]!;
+    final int total = downloadBytes(kind);
     try {
-      await _downloadFromMirror(onProgress);
-      return;
+      final client = http.Client();
+      try {
+        int done = 0;
+        for (final MapEntry<String, int> file in sizes.entries) {
+          final File target = File('${_dir.path}/${file.key}');
+          final int offset = done;
+          await pool.run((String host) => _fetch(
+                client,
+                modelFileUrl(host, _repos[kind]!, file.key),
+                target,
+                onProgress,
+                file.value,
+                total,
+                offset,
+              ));
+          if (await target.length() < file.value) {
+            throw Exception('${file.key} 下完只有 ${await target.length()} 字节');
+          }
+          done += file.value;
+        }
+        onProgress?.call(1);
+        return;
+      } finally {
+        client.close();
+      }
     } catch (e) {
-      debugPrint('[feiyu] asr mirror download failed, trying github: $e');
+      debugPrint('[feiyu] asr mirror download failed, trying github bundle: $e');
     }
     await _downloadBundle(onProgress);
-  }
-
-  Future<void> _downloadFromMirror(void Function(double progress)? onProgress) async {
-    final base = _mirrors[kind]!;
-    final client = http.Client();
-    try {
-      // The model is the bulk of it; tokens.txt is tiny.
-      await _fetch(client, '$base/model.int8.onnx', _model, onProgress, 0.97, 0);
-      await _fetch(client, '$base/tokens.txt', _tokens, onProgress, 0.03, 0.97);
-      onProgress?.call(1);
-    } finally {
-      client.close();
-    }
   }
 
   Future<void> _fetch(
@@ -76,24 +102,26 @@ class LocalAsrImpl {
     String url,
     File target,
     void Function(double progress)? onProgress,
-    double weight,
-    double offset,
+    int expectedBytes,
+    int totalBytes,
+    int offsetBytes,
   ) async {
     final res = await client.send(http.Request('GET', Uri.parse(url)));
-    if (res.statusCode != 200) throw Exception('下载失败 HTTP ${res.statusCode}');
-    final total = res.contentLength ?? 0;
+    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
     var got = 0;
     final sink = target.openWrite();
     try {
       await for (final chunk in res.stream) {
         sink.add(chunk);
         got += chunk.length;
-        if (total > 0) onProgress?.call(offset + got / total * weight);
+        if (totalBytes > 0) {
+          onProgress?.call((offsetBytes + got) / totalBytes);
+        }
       }
     } finally {
       await sink.close();
     }
-    if (total > 0 && got < total) throw Exception('下载不完整：$got/$total');
+    if (got < expectedBytes) throw Exception('只下到 $got/$expectedBytes 字节');
   }
 
   Future<void> _downloadBundle(void Function(double progress)? onProgress) async {

@@ -6,9 +6,13 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
+
+import 'hosts.dart';
+import 'kokoro_manifest.dart';
 
 class LocalTtsImpl {
   LocalTtsImpl._(this._dir);
@@ -20,20 +24,15 @@ class LocalTtsImpl {
   static const _bundleUrl =
       'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2';
 
-  /// GitHub 在国内经常解析不了，hf-mirror 有同一个模型仓库的文件树。
   static const _repo = 'csukuangfj/kokoro-int8-multi-lang-v1_1';
-  static const _fileBase = 'https://hf-mirror.com/$_repo/resolve/main';
 
-  static const _wanted = <String>{
-    'model.int8.onnx',
-    'voices.bin',
-    'tokens.txt',
-    'lexicon-us-en.txt',
-    'lexicon-zh.txt',
-    'date-zh.fst',
-    'number-zh.fst',
-    'phone-zh.fst',
-  };
+  /// 文件清单（374 个、约 209 MB）打进包里，运行时不再问接口要。
+  ///
+  /// 以前是调 hf-mirror 的 `/api/models/...` 拿列表——2026-12 起那个接口
+  /// 整站 308 跳到 huggingface.co，国内直接卡死。清单是死的，就该随包走。
+  static const _manifestAsset = 'assets/voice/kokoro_files.json';
+
+  static KokoroManifest? _cached;
 
   static Future<LocalTtsImpl> create() async {
     final base = await getApplicationSupportDirectory();
@@ -69,52 +68,64 @@ class LocalTtsImpl {
     await _downloadBundle(onProgress);
   }
 
-  /// The mirror exposes the unpacked bundle; pull the files the engine needs.
+  /// 按包内清单逐文件下载；哪台主机通用哪台，断了会换一台重来。
   Future<void> _downloadFromMirror(void Function(double progress)? onProgress) async {
-    final client = http.Client();
+    final KokoroManifest manifest = await loadManifest();
+    final HostPool pool = HostPool(_repo);
+    final http.Client client = http.Client();
     try {
-      final res = await client
-          .get(Uri.parse('https://hf-mirror.com/api/models/$_repo?blobs=true'))
-          .timeout(const Duration(seconds: 30));
-      if (res.statusCode != 200) throw Exception('列表接口 HTTP ${res.statusCode}');
-      final json = jsonDecode(res.body) as Map<String, dynamic>;
-      final siblings = (json['siblings'] as List? ?? const []).cast<Map<String, dynamic>>();
-
-      final files = <MapEntry<String, int>>[];
-      for (final f in siblings) {
-        final name = (f['rfilename'] ?? '').toString();
-        if (!_wanted.contains(name) &&
-            !name.startsWith('espeak-ng-data/') &&
-            !name.startsWith('dict/')) {
+      int done = 0;
+      for (final KokoroFile file in manifest.files) {
+        final File target =
+            File('${_dir.path}/${file.name == 'model.int8.onnx' ? 'model.onnx' : file.name}');
+        await target.parent.create(recursive: true);
+        final int already = await target.exists() ? await target.length() : 0;
+        if (already == file.size) {
+          done += file.size;
+          onProgress?.call(done / manifest.total);
           continue;
         }
-        if (name.endsWith('.md') || name.endsWith('.py')) continue;
-        files.add(MapEntry(name, (f['size'] as num?)?.toInt() ?? 0));
-      }
-      if (files.isEmpty) throw Exception('下载列表为空');
-
-      final total = files.fold<int>(0, (sum, e) => sum + e.value);
-      var done = 0;
-      for (final f in files) {
-        final target = File('${_dir.path}/${f.key == 'model.int8.onnx' ? 'model.onnx' : f.key}');
-        await target.parent.create(recursive: true);
-        final res = await client.send(http.Request('GET', Uri.parse('$_fileBase/${f.key}')));
-        if (res.statusCode != 200) throw Exception('下载 ${f.key} 失败 HTTP ${res.statusCode}');
-        final sink = target.openWrite();
-        try {
-          await for (final chunk in res.stream) {
-            sink.add(chunk);
-            done += chunk.length;
-            if (total > 0) onProgress?.call(done / total * 0.99);
+        final int offset = done;
+        await pool.run((String host) async {
+          final res = await client.send(
+            http.Request('GET', Uri.parse(modelFileUrl(host, _repo, file.name))),
+          );
+          if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+          final sink = target.openWrite();
+          try {
+            await for (final chunk in res.stream) {
+              sink.add(chunk);
+              done += chunk.length;
+              if (manifest.total > 0) onProgress?.call(done / manifest.total);
+            }
+          } finally {
+            await sink.close();
           }
-        } finally {
-          await sink.close();
+          if (await target.length() != file.size) {
+            throw Exception('${file.name} 大小不对');
+          }
+        });
+        if (await target.length() != file.size) {
+          throw Exception('${file.name} 没下全（${await target.length()}/${file.size}）');
         }
+        done = offset + file.size;
       }
       onProgress?.call(1);
     } finally {
       client.close();
     }
+  }
+
+  /// 这个模型一共要下多少字节——界面上的「约 N MB」用它，别再手写死数字。
+  static Future<int> downloadBytes() async => (await loadManifest()).total;
+
+  static Future<KokoroManifest> loadManifest() async {
+    final KokoroManifest? cached = _cached;
+    if (cached != null) return cached;
+    final String raw = await rootBundle.loadString(_manifestAsset);
+    final KokoroManifest parsed = KokoroManifest.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    _cached = parsed;
+    return parsed;
   }
 
   Future<void> _downloadBundle(void Function(double progress)? onProgress) async {

@@ -4768,6 +4768,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late int _ttsSid;
   late double _ttsSpeed;
   bool _ttsModelReady = false;
+  /// 语音模型的真实体积（从包内清单算，界面不再手写死数字）。
+  int _ttsModelBytes = 0;
   String _comfyStatus = '';
   bool _comfyTesting = false;
   bool _comfyStarting = false;
@@ -4829,6 +4831,9 @@ class _SettingsPageState extends State<SettingsPage> {
     _ttsEngine = widget.initial.ttsEngine;
     _ttsSid = widget.initial.ttsSid;
     _ttsSpeed = widget.initial.ttsSpeed;
+    LocalTtsImpl.downloadBytes().then((bytes) {
+      if (mounted) setState(() => _ttsModelBytes = bytes);
+    }).catchError((Object _) {});
     LocalTtsImpl.create().then((e) => e.ready).then((ok) {
       if (mounted) setState(() => _ttsModelReady = ok);
     }).catchError((Object _) {});
@@ -5751,7 +5756,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: TextButton.icon(
                       onPressed: _downloadingTts ? null : _downloadTts,
                       icon: const Icon(Icons.download_outlined, size: 18),
-                      label: Text(_ttsModelReady ? '模型已就绪（点击重新下载）' : '下载语音模型（约 147 MB）'),
+                      label: Text(_ttsModelReady
+          ? '模型已就绪（点击重新下载）'
+          : '下载语音模型（约 ${_ttsModelBytes > 0 ? (_ttsModelBytes / 1048576).round() : 209} MB）'),
                     ),
                   ),
                   if (_downloadingTts) ...[
