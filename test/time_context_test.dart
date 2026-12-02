@@ -89,6 +89,26 @@ void main() {
     expect(stampPrefix(DateTime(2026, 11, 30, 23, 0), now), '〔11月30日 23:00〕');
   });
 
+  test('逐条时间表放在系统提示里，正文不带戳', () {
+    // v0.27 把〔16:54〕拼进了消息正文，她把这格式学去写进回复，主人当场出戏。
+    final block = timelineBlock(<RecentTurn>[
+      RecentTurn(DateTime(2026, 12, 1, 13, 24), mine: true, text: '中午了，你吃了吗'),
+      RecentTurn(DateTime(2026, 12, 2, 16, 54), mine: false, text: '讲笑话别自己解释笑点'),
+    ]);
+    expect(block, contains('12月1日 13:24 你：中午了，你吃了吗'));
+    expect(block, contains('12月2日 16:54 对方：讲笑话别自己解释笑点'));
+    expect(block, contains('回复里不要写日期、不要写方括号'));
+  });
+
+  test('只有一条消息时不必给表', () {
+    expect(
+      timelineBlock(<RecentTurn>[
+        RecentTurn(DateTime(2026, 12, 2, 16, 54), mine: false, text: '在吗'),
+      ]),
+      isEmpty,
+    );
+  });
+
   test('with no history the block only states the clock', () {
     final String block = timeContextLine(now: DateTime(2026, 11, 27, 10, 23));
     expect(block, startsWith('现在是 2026年11月27日 周五 10:23（上午）。'));

@@ -75,6 +75,23 @@ String stampPrefix(DateTime at, DateTime now) {
   return '〔${shortStamp(at)}〕';
 }
 
+/// 一张「逐条时间表」，给系统提示用。
+///
+/// v0.27 是把时间戳拼进每条消息正文的——结果她把格式学去了，开口就写
+/// 「〔16:54〕我知道弱…」，主人当场出戏。正文必须干净；时间放在这里，
+/// 她看得到、但不用念出来。
+String timelineBlock(List<RecentTurn> turns, {int limit = 24}) {
+  if (turns.length < 2) return '';
+  final List<RecentTurn> tail = turns.length > limit ? turns.sublist(turns.length - limit) : turns;
+  final String rows = tail.map((RecentTurn t) {
+    final String text = t.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final String short = text.length > 16 ? '${text.substring(0, 16)}…' : text;
+    return '${shortStamp(t.at)} ${t.mine ? '你' : '对方'}：$short';
+  }).join(' ｜ ');
+  return '对话记录逐条时间（旧→新）：$rows。'
+      '这张表只是给你算时间用的，回复里不要写日期、不要写方括号。';
+}
+
 /// One line of the recent-timeline block.
 class RecentTurn {
   const RecentTurn(this.at, {required this.mine, required this.text});

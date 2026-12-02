@@ -8,10 +8,15 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.29.0';
+const String kFeiyuVersion = '0.29.1';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.29.1',
+    note: '时间不再写进聊天正文（她之前把时间戳学进了回复，一开口就是「〔16:54〕」，很出戏）；'
+        '现在时间在后台给她看，她答得出先后，但不会念出来。',
+  ),
   (
     version: '0.29.0',
     note: '她现在知道自己是什么版本、每一版改了什么，也知道自己记着多少件事——'

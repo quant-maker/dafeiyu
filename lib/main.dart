@@ -1975,6 +1975,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       '允许不完整：说半句、只回「嗯」、突然跳到自己想到的事，都行。'
           '如果没把握就直说"我不确定"，别硬编。',
       _timeContext(),
+      timelineBlock(<RecentTurn>[
+        for (final Message m in _messages)
+          if (m.content.trim().isNotEmpty)
+            RecentTurn(m.at, mine: m.role != 'user', text: m.content),
+      ]),
       _voiceNudgeLine(),
       _selfLifeLine(),
       versionNote(
@@ -2089,42 +2094,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             .toList();
         final tail = usable.length > 30 ? usable.sublist(usable.length - 30) : usable;
         final lastImage = tail.lastIndexWhere((m) => m.imageBase64 != null);
-        final DateTime now = DateTime.now();
-        // 每条老消息前面带一截〔日期 钟点〕：她才能回答「我上上上条是什么时候发的」。
-        // 以前只有最近六条的摘要带时间，再往前全是裸文本，她只能认输。
-        Map<String, dynamic> withStamp(Map<String, dynamic> json, Message m) {
-          final String stamp = stampPrefix(m.at, now);
-          if (stamp.isEmpty) return json;
-          final Object? content = json['content'];
-          if (content is String) return {...json, 'content': '$stamp$content'};
-          if (content is List) {
-            return {
-              ...json,
-              'content': [
-                for (final part in content)
-                  if (part is Map && part['type'] == 'text')
-                    {...part, 'text': '$stamp${part['text'] ?? ''}'}
-                  else
-                    part,
-              ],
-            };
-          }
-          return json;
-        }
-
+        // 正文保持干净——时间戳拼进正文的那一版（v0.27）被她学去了，
+        // 回一句「〔16:54〕我知道弱…」，主人当场出戏。时间改在系统提示里给成一张表。
         return [
           for (var i = 0; i < tail.length; i++)
             if (i == lastImage &&
                 tail[i].imageBase64 != null &&
                 isUsableImageBase64(tail[i].imageBase64!))
-              withStamp(tail[i].toJson(), tail[i])
+              tail[i].toJson()
             else if (tail[i].imageBase64 == null)
-              withStamp(tail[i].toJson(), tail[i])
+              tail[i].toJson()
             else
               {
                 'role': tail[i].role,
-                'content':
-                    '${stampPrefix(tail[i].at, now)}${tail[i].content}（这里原本有一张图，历史里已省略）',
+                'content': '${tail[i].content}（这里原本有一张图，历史里已省略）',
               },
         ];
       })(),
@@ -2169,7 +2152,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
 
       // 有的模型会把 <tool_call> 当正文吐出来：先洗掉，再判断她到底说没说。
-      final cleaned = stripToolCallText(target.content);
+      final cleaned = stripLeadingStamps(stripToolCallText(target.content));
       if (cleaned != target.content) {
         target.content = cleaned;
         if (mounted) setState(() {});
