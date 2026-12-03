@@ -129,6 +129,29 @@ void main() {
       expect(row.last.body, '第 2 天的事');
     });
 
+    test('pastEpisodes: 只给前面几天的，今天的不算，新的在前', () async {
+      final s = _store();
+      addTearDown(s.close);
+      await s.addEpisode(body: '今天的事，不该进前几天那段。');
+      await s.addEpisode(at: _daysAgo(1), body: '昨天聊了那只猫。');
+      await s.addEpisode(at: _daysAgo(2), body: '前天他说周五不加班。');
+      await s.addEpisode(at: _daysAgo(30), body: '一个月前的事，太远，不该进。');
+
+      final rows = await s.pastEpisodes(days: 6, limit: 12);
+      expect(rows, hasLength(2));
+      expect(rows.first.text, '昨天聊了那只猫。');
+      expect(rows.last.text, '前天他说周五不加班。');
+    });
+
+    test('pastEpisodes: 标了只能在本地的不外发', () async {
+      final s = _store();
+      addTearDown(s.close);
+      await s.addEpisode(at: _daysAgo(1), body: '这个不能外发。', localOnly: true);
+      await s.addEpisode(at: _daysAgo(1), body: '这个可以。');
+      final rows = await s.pastEpisodes(days: 6);
+      expect(rows.single.text, '这个可以。');
+    });
+
     test('local-only episodes never reach the timeline prompt', () async {
       final s = _store();
       addTearDown(s.close);

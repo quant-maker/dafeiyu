@@ -278,6 +278,33 @@ class MemoryStore {
     return '今天早些时候的摘要：\n${pick.map((e) => '- ${e.body}').join('\n')}';
   }
 
+  /// 前几天（不含今天）的情景，按时间倒序。
+  ///
+  /// 常驻 prompt 里原来只有「今天早些时候」，等于她的记性只有一天。
+  /// 这里把最近几天捞出来，由 `datedMemory()` 加上「昨天 / 前天」这种说法。
+  Future<List<({DateTime at, String text})>> pastEpisodes({
+    DateTime? now,
+    int days = 6,
+    int limit = 12,
+  }) async {
+    final DateTime n = now ?? DateTime.now();
+    final DateTime today = DateTime(n.year, n.month, n.day);
+    final DateTime from = today.subtract(Duration(days: days));
+    final rows = await (db.select(db.episodes)
+          ..where((e) =>
+              e.at.isBiggerOrEqualValue(from.millisecondsSinceEpoch) &
+              e.at.isSmallerThanValue(today.millisecondsSinceEpoch) &
+              e.localOnly.equals(false) &
+              e.weight.isBiggerThanValue(0))
+          ..orderBy([(e) => dr.OrderingTerm(expression: e.at, mode: dr.OrderingMode.desc)])
+          ..limit(limit))
+        .get();
+    return <({DateTime at, String text})>[
+      for (final row in rows)
+        (at: DateTime.fromMillisecondsSinceEpoch(row.at), text: row.body),
+    ];
+  }
+
   /// 关键词候选：够长就走 FTS5 trigram（快、能命中子串），太短退化成 LIKE。
   Future<List<Episode>> _keywordCandidates(String query, {int limit = 300}) async {
     final q = query.trim();

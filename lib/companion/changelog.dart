@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.35.0';
+const String kFeiyuVersion = '0.36.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.36.0',
+    note: '记性从「只记得今天」扩到前几天：昨天、前天说的事会带日期摆在眼前，'
+        '不用你提醒；聊天攒到 12 条就整理一次（以前要 20 条，聊得少就永远不整理）。'
+        '写东西也改了要求：写具体的一件事、一个反应，不许拿「挺充实」这种话收尾。',
+  ),
   (
     version: '0.35.0',
     note: '搜东西先用 Tavily / Exa / TinyFish 的免 key 接口（真标题真摘要，一两秒回来），'

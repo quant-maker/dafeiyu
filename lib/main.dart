@@ -29,6 +29,8 @@ import 'companion/transcript.dart';
 import 'companion/turn_status.dart';
 import 'companion/changelog.dart';
 import 'companion/keyless_search.dart';
+import 'companion/memory_index.dart';
+import 'companion/writing.dart';
 import 'companion/fetch_fallback.dart';
 import 'companion/self_life.dart';
 import 'companion/voice.dart';
@@ -741,6 +743,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _recordPath;
   MemoryStore? _store;
   String _factsPrompt = '';
+
+  /// 前几天的事（带「昨天/前天」），别只记得今天。
+  String _memoryIndex = '';
   /// 长期事实的条数：让她说「我记着你 N 件事」，而不是编个等级。
   int _factCount = 0;
   String _digest = '';
@@ -2020,7 +2025,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '如果对方问起以前聊过的事，先看记录和记忆；确实没有就直说没印象，不要编。',
       if (s.memoryEnabled) _factsPrompt,
       if (s.memoryEnabled) _digest,
+      if (s.memoryEnabled) _memoryIndex,
       if (s.memoryEnabled) _timeline,
+      kWritingRules,
       '你可以调用这些工具：'
           '① search_web 上网搜（问到现在的事、某个人/公司/产品的近况、你拿不准的新闻，先搜再答，'
           '只给关键词）；② fetch_url 抓网页正文（搜到链接想细看、或对方给了链接时用，别凭空猜网页内容）；'
@@ -4249,12 +4256,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final digest = await store.recentDigest();
       final timeline = await store.timelinePrompt();
       final facts = await store.facts();
+      final past = await store.pastEpisodes();
+      final index = datedMemory(<MemoryItem>[
+        for (final row in past) (at: row.at, text: row.text),
+      ]);
       if (!mounted) return;
       setState(() {
         _factsPrompt = prompt;
         _factCount = facts.length;
         _digest = digest;
         _timeline = timeline;
+        _memoryIndex = index;
       });
     } catch (e) {
       debugPrint('[feiyu] memory reload FAILED: $e');
@@ -4409,8 +4421,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _maybeSummarize(Settings s) async {
     if (!s.memoryEnabled) return;
     if (_summarizing) return;
+    // 12 条就熬一次：以前要攒到 20 条，聊得少的时候一天都攒不够，
+    // 于是记忆库一直是空的——她当然「记不住」。
     final pending = _messages.length - _summarized;
-    if (pending < 20) return;
+    if (pending < 12) return;
     final end = _messages.length - 4;
     if (end <= _summarized) return;
     // 一次只喂模型一小段：积压再长也不会把上下文撑爆；失败了下一轮只重试这一段。
@@ -4602,9 +4616,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               'messages': [
                 {
                   'role': 'system',
-                  'content': '从这段对话里挑【一个】值得收藏的瞬间，用大肥鱼的口吻写成一句小记录。'
-                      '只输出 JSON：{"title":"不超过12字的小标题","body":"不超过60字的一句话","mood":"一个表情"}。'
-                      '如果没有值得记的，只输出 NONE。不要解释。'
+                  'content': footprintPrompt()
                 },
                 {'role': 'user', 'content': recent},
               ],
