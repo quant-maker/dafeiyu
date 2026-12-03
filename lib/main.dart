@@ -19,6 +19,7 @@ import 'companion/feed_inbox.dart';
 import 'companion/heartbeat.dart';
 import 'companion/sanitize.dart';
 import 'companion/search.dart';
+import 'companion/search_providers.dart';
 import 'companion/source_log.dart';
 import 'companion/skills.dart';
 import 'companion/usage.dart';
@@ -208,8 +209,12 @@ class Settings {
   /// DSH 想在目录外面动手时，自动放行还是拦住。默认拦——那是提权请求。
   bool toolboxAutoApprove;
 
-  /// 搜索 API 的 key（Tavily）。填了就不再靠抓别人的结果页碰运气。
+  /// 搜索 API 的 key。填了就不再靠抓别人的结果页碰运气。
   String searchKey;
+
+  /// 搜索后端：free（免 key 抓页面）/ tavily / exa / brave / serper。
+  /// 照 DSH 的分层：工具只问「搜什么」，谁去搜是可换的。
+  String searchProvider;
   String comfyWorkflow;
   String comfyWorkflowRemoveBg;
   String comfyWorkflowEdit;
@@ -251,6 +256,7 @@ class Settings {
     this.toolboxToken = '',
     this.toolboxAutoApprove = false,
     this.searchKey = '',
+    this.searchProvider = 'free',
     // Ship a working default so 画画 isn't dead on first run; settings can
     // switch to Z-Image Turbo (or paste a custom JSON) at any time.
     this.comfyWorkflow = kComfySdTurboWorkflow,
@@ -323,6 +329,7 @@ class Settings {
       toolboxToken: (j['toolboxToken'] ?? '') as String? ?? '',
       toolboxAutoApprove: j['toolboxAutoApprove'] as bool? ?? false,
       searchKey: (j['searchKey'] ?? '') as String? ?? '',
+    searchProvider: (j['searchProvider'] ?? 'free') as String? ?? 'free',
       comfyWorkflow: comfyWorkflowUpgrade(
         (j['comfyWorkflow'] as String? ?? '').trim().isEmpty
             ? kComfySdTurboWorkflow
@@ -384,6 +391,7 @@ class Settings {
         'toolboxToken': toolboxToken,
         'toolboxAutoApprove': toolboxAutoApprove,
         'searchKey': searchKey,
+    'searchProvider': searchProvider,
         'comfyWorkflow': comfyWorkflow,
         'comfyWorkflowRemoveBg': comfyWorkflowRemoveBg,
         'comfyWorkflowEdit': comfyWorkflowEdit,
@@ -2851,7 +2859,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final res = await http
           .get(
             Uri.parse(url),
-            headers: <String, String>{if (key.isNotEmpty) 'x-search-key': key},
+            headers: <String, String>{
+              if (key.isNotEmpty) 'x-search-key': key,
+              'x-search-provider': (_settings?.searchProvider ?? 'free').trim(),
+            },
           )
           .timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) throw Exception('代理 HTTP ${res.statusCode}');
@@ -2899,37 +2910,38 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     const browserUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
         '(KHTML, like Gecko) Chrome/124.0 Safari/537.36';
     final key = (_settings?.searchKey ?? '').trim();
-    if (key.isNotEmpty) {
+    final provider = (_settings?.searchProvider ?? 'free').trim();
+    if (providerNeedsKey(provider) && key.isNotEmpty) {
       try {
-        final res = await http
-            .post(
-              Uri.parse('https://api.tavily.com/search'),
-              headers: <String, String>{
-                'content-type': 'application/json',
-                'authorization': 'Bearer $key',
-              },
-              body: jsonEncode(<String, Object?>{
-                'query': query,
-                'max_results': 6,
-                'search_depth': 'basic',
-              }),
-            )
-            .timeout(const Duration(seconds: 30));
-        if (res.statusCode == 200) {
-          final web = parseTavilyJson(utf8.decode(res.bodyBytes));
-          if (web.isNotEmpty) {
-            final newsHtml = await grab(searchUrls(query).first);
-            return (
-              news: newsHtml == null ? const <SearchHit>[] : parseGoogleNewsRss(newsHtml),
-              web: web,
-              failed: const <String>[],
-              cooling: const <({String engine, int retryInSec})>[],
-            );
+        final endpoint = providerEndpoint(provider);
+        if (endpoint != null) {
+          final res = await http
+              .post(
+                Uri.parse(endpoint),
+                headers: <String, String>{
+                  'content-type': 'application/json',
+                  ...providerHeaders(provider, key),
+                },
+                body: jsonEncode(providerBody(provider, query)),
+              )
+              .timeout(const Duration(seconds: 30));
+          if (res.statusCode == 200) {
+            final web = onlyRelevant(
+                parseProviderResults(provider, utf8.decode(res.bodyBytes)), query);
+            if (web.isNotEmpty) {
+              final newsHtml = await grab(searchUrls(query).first);
+              return (
+                news: newsHtml == null ? const <SearchHit>[] : parseGoogleNewsRss(newsHtml),
+                web: web,
+                failed: const <String>[],
+                cooling: const <({String engine, int retryInSec})>[],
+              );
+            }
           }
+          debugPrint('[feiyu] $provider HTTP ${res.statusCode}');
         }
-        debugPrint('[feiyu] tavily HTTP ${res.statusCode}');
       } catch (e) {
-        debugPrint('[feiyu] tavily failed: $e');
+        debugPrint('[feiyu] $provider failed: $e');
       }
       // key 不通就退回抓取那套，别因为一个坏 key 就不搜了
     }
@@ -4949,6 +4961,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _toolboxUrl;
   late final TextEditingController _toolboxToken;
   late final TextEditingController _searchKey;
+  late String _searchProvider;
   bool _toolboxAutoApprove = false;
   String _toolboxStatus = '';
   bool _toolboxTesting = false;
@@ -5013,6 +5026,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _toolboxUrl = TextEditingController(text: widget.initial.toolboxUrl);
     _toolboxToken = TextEditingController(text: widget.initial.toolboxToken);
     _searchKey = TextEditingController(text: widget.initial.searchKey);
+    _searchProvider = widget.initial.searchProvider;
     _toolboxAutoApprove = widget.initial.toolboxAutoApprove;
     _comfyWorkflow = TextEditingController(text: widget.initial.comfyWorkflow);
     _comfyRemoveBg = TextEditingController(text: widget.initial.comfyWorkflowRemoveBg);
@@ -5268,6 +5282,7 @@ class _SettingsPageState extends State<SettingsPage> {
       toolboxToken: _toolboxToken.text.trim(),
       toolboxAutoApprove: _toolboxAutoApprove,
       searchKey: _searchKey.text.trim(),
+      searchProvider: _searchProvider,
     );
   }
 
@@ -6616,22 +6631,38 @@ class _SettingsPageState extends State<SettingsPage> {
             title: '上网搜索',
             children: <Widget>[
               SettingsRow(
-                label: '搜索 key（可选）',
-                child: TextField(
-                  key: const ValueKey('settings-search-key'),
-                  controller: _searchKey,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    hintText: 'tvly-…（Tavily 的 key）',
-                    isDense: true,
-                    helperText: '填了就改成走 API，不再靠抓结果页碰运气；不填也照常能用，只是常被挡',
-                  ),
+                label: '搜索后端',
+                child: DropdownButtonFormField<String>(
+                  key: const ValueKey('settings-search-provider'),
+                  initialValue: _searchProvider,
+                  isDense: true,
+                  isExpanded: true,
+                  decoration: const InputDecoration(isDense: true),
+                  items: <DropdownMenuItem<String>>[
+                    for (final SearchProvider p in kSearchProviders)
+                      DropdownMenuItem<String>(value: p.id, child: Text(p.label)),
+                  ],
+                  onChanged: (v) => setState(() => _searchProvider = v ?? 'free'),
                 ),
               ),
+              if (providerNeedsKey(_searchProvider))
+                SettingsRow(
+                  label: '搜索 key',
+                  child: TextField(
+                    key: const ValueKey('settings-search-key'),
+                    controller: _searchKey,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      hintText: '这家给的那个 key',
+                      isDense: true,
+                      helperText: '填了就改成走 API，不再靠抓结果页碰运气',
+                    ),
+                  ),
+                ),
               Text(
-                '这两周实测：必应从这台机器是无限 301，DDG 和百度各自只给一次好脸，'
-                '再问就是验证码。填个 key（tavily.com 有免费额度）搜索就稳了，'
-                '一个月一千次够你俩用。',
+                '现在是「谁去搜」可换，跟 DSH 一样：工具只负责搜什么，后端随便换。'
+                '免 key 那档靠抓页面（360 目前最稳），会随各家改版；'
+                '填了 key 就走 API，稳得多。换后端不用重开 App，下一句就生效。',
                 style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
               ),
             ],

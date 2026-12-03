@@ -591,25 +591,70 @@ function coolRemaining(name) {
   return Math.max(0, Math.ceil(((engineBlockedUntil.get(name) || 0) - Date.now()) / 1000))
 }
 
-// Tavily：填了 key 才有的一条稳一点的线。
-async function tavilySearch(key, q) {
-  const body = JSON.stringify({ query: q, max_results: 6, search_depth: 'basic' })
-  const res = await fetch('https://api.tavily.com/search', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body,
+// 搜索后端：和 App 里的 provider 一一对应。
+//
+// 参考 DSH：`web_search` 工具只调 ctx.web.search()，具体哪家是可换的 provider。
+// 这里的 key 从 X-Search-Key 头来，provider 从 X-Search-Provider 来；
+// 没 key 或 provider=free 就走下面抓页面的那串。
+const PROVIDERS = {
+  tavily: {
+    url: 'https://api.tavily.com/search',
+    body: (q) => ({ query: q, max_results: 8, search_depth: 'basic', include_answer: false }),
+    headers: (k) => ({ authorization: `Bearer ${k}` }),
+    rows: (d) => (Array.isArray(d?.results) ? d.results : []),
+    urlOf: (r) => r?.url, titleOf: (r) => r?.title, snippetOf: (r) => r?.content,
+  },
+  exa: {
+    url: 'https://api.exa.ai/search',
+    body: (q) => ({ query: q, numResults: 8, type: 'auto' }),
+    headers: (k) => ({ authorization: `Bearer ${k}` }),
+    rows: (d) => (Array.isArray(d?.results) ? d.results : []),
+    urlOf: (r) => r?.url, titleOf: (r) => r?.title, snippetOf: (r) => r?.text,
+  },
+  brave: {
+    url: 'https://api.search.brave.com/res/v1/web/search',
+    method: 'GET',
+    query: (q) => `?q=${encodeURIComponent(q)}&count=8`,
+    headers: (k) => ({ 'x-subscription-token': k, accept: 'application/json' }),
+    rows: (d) => (Array.isArray(d?.web?.results) ? d.web.results : []),
+    urlOf: (r) => r?.url, titleOf: (r) => r?.title, snippetOf: (r) => r?.description,
+  },
+  serper: {
+    url: 'https://google.serper.dev/search',
+    body: (q) => ({ q, num: 8 }),
+    headers: (k) => ({ authorization: `Bearer ${k}` }),
+    rows: (d) => (Array.isArray(d?.organic) ? d.organic : []),
+    urlOf: (r) => r?.link, titleOf: (r) => r?.title, snippetOf: (r) => r?.snippet,
+  },
+}
+
+async function providerSearch(provider, key, q) {
+  const spec = PROVIDERS[provider]
+  if (!spec || !key) return null
+  const method = spec.method || 'POST'
+  const url = spec.url + (method === 'GET' ? (spec.query ? spec.query(q) : '') : '')
+  const res = await fetch(url, {
+    method,
+    headers: { 'content-type': 'application/json', ...spec.headers(key) },
+    body: method === 'GET' ? undefined : JSON.stringify(spec.body(q)),
     signal: AbortSignal.timeout(30_000),
   })
   if (!res.ok) return null
   const data = await res.json().catch(() => null)
-  const list = Array.isArray(data?.results) ? data.results : []
+  const list = spec.rows(data)
   return list
-    .filter((r) => r && r.title && /^https?:\/\//.test(String(r.url || '')))
-    .slice(0, 6)
+    .filter((r) => r && spec.titleOf(r) && /^https?:\/\//.test(String(spec.urlOf(r) || '')))
+    .slice(0, 8)
     .map((r) => {
-      let snippet = String(r.content || '').trim()
+      let snippet = String(spec.snippetOf(r) || '').trim()
       if (snippet.length > 160) snippet = snippet.slice(0, 160) + '…'
-      return { title: String(r.title), source: hostOf(String(r.url)), url: String(r.url), when: '', snippet }
+      return {
+        title: String(spec.titleOf(r)),
+        source: hostOf(String(spec.urlOf(r))),
+        url: String(spec.urlOf(r)),
+        when: '',
+        snippet,
+      }
     })
 }
 
@@ -627,18 +672,19 @@ async function searchWeb(req, res) {
   const enc = encodeURIComponent(q)
   // 主人填了搜索 key 就走 API：这条路不受本机出口被限流的影响。
   const userKey = String(req.headers['x-search-key'] || process.env.FEIYU_SEARCH_KEY || '').trim()
+  const provider = String(req.headers['x-search-provider'] || process.env.FEIYU_SEARCH_PROVIDER || 'free').trim()
   const cached = searchCache.get(q)
   if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     return res.end(JSON.stringify({ ...cached.payload, cached: true }))
   }
-  if (userKey) {
-    const tavily = await tavilySearch(userKey, q).catch(() => null)
-    if (tavily && tavily.length) {
+  if (userKey && provider && provider !== 'free') {
+    const fromApi = await providerSearch(provider, userKey, q).catch(() => null)
+    if (fromApi && fromApi.length) {
       const newsXml = await grabXml(
         `https://news.google.com/rss/search?q=${enc}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`,
       )
-      const payload = { news: parseNews(newsXml), web: tavily, failed: [], via: 'tavily' }
+      const payload = { news: parseNews(newsXml), web: fromApi, failed: [], via: provider }
       searchCache.set(q, { at: Date.now(), payload })
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
       return res.end(JSON.stringify(payload))
