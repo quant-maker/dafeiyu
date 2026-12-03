@@ -1652,7 +1652,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       'function': {
         'name': 'search_web',
         'description': '上网搜索。问到现在发生的事、某个人/公司/产品的近况、你拿不准的新闻时，先用它。'
-            '只给关键词（人名、公司名、事件），不要写成一句话。搜完你可以fetch_url打开具体网页看细节。'
+            '只给关键词（人名、公司名、事件），不要写成一句话。'
+            '搜到标题不等于知道内容：要回答的是具体事实（多少、什么时候、干了什么），'
+            '就先用 fetch_url 打开排在前面的 1~2 条，读完再开口。'
             '一个说法搜不到时，把别的说法塞进 queries 一起试（最多 3 个）：'
             '这个词可能是别人造的说法，换个同义词、加上数字、换成英文，命中率会高很多。',
         'parameters': {
@@ -1968,7 +1970,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return [
       if (s.persona.trim().isNotEmpty) s.persona.trim(),
       '说话方式：像微信上跟一个熟人聊天，不是答记者问。'
-          '一次 1~2 句，短；想说的多就分 2~3 条发，用 ||| 隔开，不要编号、不要小标题、不要「首先/其次」。',
+          '平常闲聊：一次 1~2 句，短；想说的多就分 2~3 条发，用 ||| 隔开，不要编号、不要小标题。',
+      '但他真问一件事（非要查的东西、要你说清来龙去脉、给了链接让你看）：别一两句打发，'
+          '把关键的数、时间、地点、谁说的讲出来，3~4 句讲完。也别写成报告——还是在聊天。',
       '真人聊天是这样的（这一条最重要，做不到就还是机器人）：'
           '① 有来有回，但不必每句都接他的问题——可以只接情绪，可以顺着自己的思路往下说，'
           '也可以回一句「嗯，那确实」就完了；'
@@ -2244,7 +2248,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       convo.add({
         'role': 'system',
-        'content': '现在不要调工具了。用你上面已经拿到的信息直接回答，一两句，别复述整个搜索结果。'
+        'content': '现在不要调工具了，用上面已经拿到的信息回答。'
+          '他问的是能查证的事，就把具体的东西讲出来（数字、时间、谁说的、哪看到的），3~4 句；'
+          '只看到标题没读到正文，就只说标题里有的，别补细节。'
+          '要是根本什么都没查到，直说没查到，别拿常识硬填。'
             '如果什么有用的都没搜到，就直说没查到、顺口问一句他是不是记错了人名——不要沉默，也不要编。',
       });
       await _streamTurn(
@@ -2947,6 +2954,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _engineWorked('duckduckgo');
       }
     }
+    if (web.isEmpty && !_engineCooling('so360')) {
+      final String soUrl = 'https://www.so.com/s?q=${Uri.encodeQueryComponent(query)}';
+      final so = await grab(soUrl, ua: browserUa);
+      if (so != null) web = onlyRelevant(parse360Html(so), query);
+      if (web.isEmpty) {
+        _coolEngine('so360');
+        failed.add('360 搜索');
+      } else {
+        _engineWorked('so360');
+      }
+    } else if (web.isEmpty && _engineCooling('so360')) {
+      cooling.add((engine: '360', retryInSec: _coolRemaining('so360')));
+    }
     if (web.isEmpty && !_engineCooling('baidu')) {
       final baidu = await grab('https://m.baidu.com/s?word=${Uri.encodeQueryComponent(query)}',
           ua: browserUa);
@@ -2959,6 +2979,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     } else if (web.isEmpty && _engineCooling('baidu')) {
       cooling.add((engine: '百度', retryInSec: _coolRemaining('baidu')));
+    }
+    if (web.isEmpty && !_engineCooling('bingRss')) {
+      final rssIndex = urls.length - 2;
+      final rss = await grab(urls[rssIndex], ua: browserUa);
+      if (rss != null) web = onlyRelevant(parseBingRss(rss), query);
+      if (web.isNotEmpty) {
+        _engineWorked('bingRss');
+      } else {
+        _coolEngine('bingRss');
+      }
     }
     if (web.isEmpty && !_engineCooling('bing')) {
       final bing = await grab(urls.last, ua: browserUa);
@@ -2998,11 +3028,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // （有时 45 秒回来，有时两分钟还在 202），所以让它自己学着退，别拍固定值。
   static const Map<String, Duration> _engineCooldown = <String, Duration>{
     'duckduckgo': Duration(seconds: 45),
+    'so360': Duration(minutes: 3),
+    'bingRss': Duration(minutes: 5),
     'baidu': Duration(minutes: 30),
     'bing': Duration(minutes: 60),
   };
   static const Map<String, Duration> _engineCooldownCap = <String, Duration>{
     'duckduckgo': Duration(minutes: 10),
+    'so360': Duration(minutes: 10),
+    'bingRss': Duration(minutes: 20),
     'baidu': Duration(minutes: 30),
     'bing': Duration(minutes: 60),
   };

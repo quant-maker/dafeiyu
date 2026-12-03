@@ -8,10 +8,15 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.32.1';
+const String kFeiyuVersion = '0.33.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.33.0',
+    note: '搜索换了真能走通的路子（360、必应 RSS），搜到标题会先打开网页读完再开口；'
+        '你问正经事的时候不再拿一两句糊过去，会把查到的东西说清楚。',
+  ),
   (
     version: '0.32.1',
     note: '桌面图标换回你熟悉的那张头像鱼（之前手绘的鲸鱼版删掉了），'

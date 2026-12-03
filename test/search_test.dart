@@ -177,13 +177,13 @@ void main() {
   });
 
   group('搜索地址', () {
-    test('新闻 + DDG + 必应，查询词编码正确', () {
+    test('新闻 + DDG + 360 + 必应，查询词编码正确', () {
       final urls = searchUrls('唐飞虎 离职');
-      expect(urls, hasLength(3));
       expect(urls[0], contains('news.google.com'));
-      // 2026-11：必应从这台机器是无限 301，DDG 顶上第一条线
+      // 2026-11：必应从这台机器是无限 301，DDG 顶上第一条线；360 接着兜
       expect(urls[1], contains('html.duckduckgo.com'));
-      expect(urls[2], contains('cn.bing.com'));
+      expect(urls.any((u) => u.contains('so.com')), isTrue);
+      expect(urls.last, contains('cn.bing.com'));
       for (final u in urls) {
         expect(u, contains(Uri.encodeQueryComponent('唐飞虎 离职')));
         expect(() => Uri.parse(u), returnsNormally);

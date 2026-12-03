@@ -229,6 +229,34 @@ List<SearchHit> parseBingRss(String xml, {int limit = 6}) {
   return hits;
 }
 
+/// 360 搜索（so.com）。
+///
+/// 好处有两个：国内直连稳定（实测 200，7 条结果），而且它的跳转 `<a>` 上带着
+/// `data-mdurl`——真地址不用再从 `so.com/link?m=…` 里解，省一层且不会解错。
+/// 摘要就在 `p.res-desc` 里。
+List<SearchHit> parse360Html(String html, {int limit = 6}) {
+  if (html.isEmpty) return const <SearchHit>[];
+  final hits = <SearchHit>[];
+  final blocks = html.split('class="res-list"');
+  for (final chunk in blocks.skip(1)) {
+    final head = RegExp(r'<a[^>]*data-mdurl="([^"]+)"[^>]*>([\s\S]*?)</a>').firstMatch(chunk);
+    if (head == null) continue;
+    final url = _unescape(head.group(1)!).trim();
+    final title = _xmlText(head.group(2)!).trim();
+    if (title.isEmpty || !url.startsWith('http')) continue;
+    final desc = RegExp(r'<p class="res-desc"[^>]*>([\s\S]*?)</p>').firstMatch(chunk);
+    final snippet = desc == null ? '' : _xmlText(desc.group(1)!).trim();
+    hits.add(SearchHit(
+      title: title,
+      source: _hostOf(url),
+      url: url,
+      snippet: snippet.length > 160 ? '${snippet.substring(0, 160)}…' : snippet,
+    ));
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
 /// 只留下标题真的沾边的网页结果。
 ///
 /// 必应中文搜索爱塞泛结果：搜「唐飞虎」能给你「唐朝_百度百科」「唐 EV」。
@@ -255,6 +283,10 @@ List<String> searchUrls(String query, {int newsLimit = 6, int webLimit = 5}) {
     // 网页那一路：DDG 的 html 版排第一（必应现在从这边访问是无限 301）。
     // 顺序有意义——先试通的那条，后面的只在前面的空手时才算失败。
     'https://html.duckduckgo.com/html/?q=$q&kl=cn-zh',
+    // 360 排在必应前面：实测这边 so.com 直连稳定返回结果，必应常年 301。
+    'https://www.so.com/s?q=$q',
+    // 必应 RSS 是最后一条：干净、但中文结果偏泛，只当兜底。
+    'https://www.bing.com/search?q=$q&format=rss',
     'https://cn.bing.com/search?q=$q&count=$webLimit&setlang=zh-CN',
   ];
 }
