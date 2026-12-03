@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.38.0';
+const String kFeiyuVersion = '0.39.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.39.0',
+    note: '手机上不再挤了：右上角六个键收进一个「更多」，输入框前只剩一个「＋」'
+        '（发图片、打电话在里面），打字不再打三个字就换行；'
+        '第一条消息也不会再压到顶栏头像底下。',
+  ),
   (
     version: '0.38.0',
     note: '小游戏不用再翻设置：她做好后对话里直接落一张「点开玩」的卡片，'

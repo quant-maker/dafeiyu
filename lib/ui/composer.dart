@@ -47,6 +47,9 @@ class Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 手机上输入框只剩几十 dp 宽，打三个字就换行：把「发图片 / 打电话」
+    // 收进一个「＋」，只留麦克风和发送。
+    final bool compact = MediaQuery.sizeOf(context).width < 480;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
       child: SafeArea(
@@ -67,11 +70,17 @@ class Composer extends StatelessWidget {
               ),
               child: Row(
                 children: <Widget>[
-                  GhostIconButton(
-                    icon: Icons.add_photo_alternate_outlined,
-                    tooltip: '发图片',
-                    onPressed: busy ? null : onImage,
-                  ),
+                  if (compact)
+                    _PlusMenu(
+                      onImage: busy ? null : onImage,
+                      onCall: busy || inCall ? null : onCall,
+                    )
+                  else
+                    GhostIconButton(
+                      icon: Icons.add_photo_alternate_outlined,
+                      tooltip: '发图片',
+                      onPressed: busy ? null : onImage,
+                    ),
                   Expanded(
                     child: TextField(
                       controller: controller,
@@ -108,7 +117,7 @@ class Composer extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (!inCall)
+                  if (!inCall && !compact)
                     GhostIconButton(
                       icon: Icons.call_outlined,
                       tooltip: '打电话',
@@ -234,6 +243,51 @@ class _PressableSendState extends State<_PressableSend> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 手机上的「＋」：发图片和打电话收在这里。
+class _PlusMenu extends StatelessWidget {
+  const _PlusMenu({required this.onImage, required this.onCall});
+
+  final VoidCallback? onImage;
+  final VoidCallback? onCall;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      key: const ValueKey<String>('composer-plus'),
+      tooltip: '更多',
+      padding: EdgeInsets.zero,
+      icon: const Icon(Icons.add_circle_outline, size: 22, color: AppPalette.text2),
+      color: AppPalette.surfaceHi,
+      onSelected: (String value) {
+        if (value == 'image') onImage?.call();
+        if (value == 'call') onCall?.call();
+      },
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+        const PopupMenuItem<String>(
+          value: 'image',
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.add_photo_alternate_outlined, size: 19, color: AppPalette.text2),
+              SizedBox(width: 12),
+              Text('发图片'),
+            ],
+          ),
+        ),
+        const PopupMenuItem<String>(
+          value: 'call',
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.call_outlined, size: 19, color: AppPalette.text2),
+              SizedBox(width: 12),
+              Text('打电话'),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

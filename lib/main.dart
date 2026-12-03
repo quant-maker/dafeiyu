@@ -5033,6 +5033,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget _messageList() {
     return MessageList(
       messages: _messages,
+      topInset: ChatAppBar.height,
       busy: _busy,
       waitingFirstToken: _waitingFirstToken,
       onOpenImage: _openImage,

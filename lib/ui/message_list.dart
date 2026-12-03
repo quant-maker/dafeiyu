@@ -34,6 +34,7 @@ class MessageList extends StatelessWidget {
     this.onOpenGame,
     this.padding,
     this.controller,
+    this.topInset = 0,
     this.avatarBase64,
     this.userAvatarBase64,
     this.selectionMode = false,
@@ -54,6 +55,10 @@ class MessageList extends StatelessWidget {
   final String? avatarBase64;
   final String? userAvatarBase64;
 
+  /// 顶栏盖在内容上（`extendBodyBehindAppBar`），列表得让出顶栏的高度，
+  /// 否则第一条消息的头像会正好压在她的头像/标题底下，看着像叠在一起。
+  final double topInset;
+
   /// 多选模式：长按一条进来，之后点谁选谁，顶部那条栏负责复制。
   final bool selectionMode;
   final Set<int> selected;
@@ -66,7 +71,7 @@ class MessageList extends StatelessWidget {
         padding ??
         EdgeInsets.fromLTRB(
           0,
-          MediaQuery.of(context).padding.top,
+          MediaQuery.of(context).padding.top + topInset,
           0,
           20,
         );
