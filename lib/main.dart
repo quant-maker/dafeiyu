@@ -16,8 +16,12 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import 'companion/feed_fetch.dart';
 import 'companion/feed_inbox.dart';
+import 'companion/game.dart';
+import 'companion/game_store.dart';
 import 'companion/heartbeat.dart';
 import 'companion/sanitize.dart';
+import 'companion/schedule.dart';
+import 'companion/schedule_store.dart';
 import 'companion/search.dart';
 import 'companion/search_providers.dart';
 import 'companion/source_log.dart';
@@ -60,6 +64,7 @@ import 'ui/call_banner.dart';
 import 'ui/chat_app_bar.dart';
 import 'ui/composer.dart';
 import 'ui/empty_state.dart';
+import 'ui/games_page.dart';
 import 'ui/layout.dart';
 import 'ui/message_list.dart';
 import 'ui/selection_bar.dart';
@@ -746,6 +751,93 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// 前几天的事（带「昨天/前天」），别只记得今天。
   String _memoryIndex = '';
+
+  /// 她自己定的定时任务（到点往对话里说一句）。
+  List<ScheduleItem> _schedules = const <ScheduleItem>[];
+  final ScheduleStore _scheduleStore = ScheduleStore();
+  Timer? _scheduleTimer;
+
+  final GameStore _gameStore = GameStore();
+
+  /// 作品做好了：提示一句，别拿整页盖住正在聊的天。
+  void _openGamesHint() {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: const Text('做好了，去看看？'),
+        action: SnackBarAction(label: '打开', onPressed: () => unawaited(_openGames())),
+      ),
+    );
+  }
+
+  Future<void> _openGames() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => GamesPage(store: _gameStore)),
+    );
+  }
+
+  Future<void> _saveSchedules() async {
+    try {
+      await _scheduleStore.save(_schedules);
+    } catch (e) {
+      debugPrint('[feiyu] save schedules failed: $e');
+    }
+  }
+
+  Future<void> _loadSchedulesAsync() async {
+    final items = await _scheduleStore.load();
+    if (!mounted) return;
+    setState(() => _schedules = items);
+    _armScheduleTimer();
+  }
+
+  /// 每 30 秒看一次有没有到点的；没有任务就不挂定时器。
+  void _armScheduleTimer() {
+    _scheduleTimer?.cancel();
+    final bool anyLive = _schedules.any((item) => item.enabled);
+    if (!anyLive) {
+      _scheduleTimer = null;
+      return;
+    }
+    _scheduleTimer = Timer.periodic(const Duration(seconds: 30), (_) => _pumpSchedules());
+    _pumpSchedules();
+  }
+
+  /// 到点就把那句话当成她说的话写进对话。
+  ///
+  /// 补发逻辑：App 关着的时候到点的，会在下次打开时补上说一句，并在后面标明晚了——
+  /// 装成准时是最难受的骗法。
+  void _pumpSchedules() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    List<ScheduleItem> next = _schedules;
+    var changed = false;
+    for (final item in dueItems(_schedules, now)) {
+      final DateTime? planned =
+          nextFire(item, item.lastFired ?? DateTime.fromMillisecondsSinceEpoch(0));
+      final bool late = planned != null && now.difference(planned).inMinutes >= 30;
+      final String text = late
+          ? '${item.prompt}\n（这条该在 ${planned.month} 月 ${planned.day} 日 '
+              '${planned.hour.toString().padLeft(2, '0')}:${planned.minute.toString().padLeft(2, '0')} '
+              '说的，刚才我这边没开着，晚了。）'
+          : item.prompt;
+      setState(() {
+        _messages.add(Message('assistant', text));
+        next = <ScheduleItem>[
+          for (final row in next)
+            if (row.id == item.id) markFired(row, now) else row,
+        ];
+      });
+      changed = true;
+      _scrollToEnd();
+    }
+    if (changed) {
+      _schedules = next;
+      unawaited(_saveSchedules());
+      unawaited(ChatStore.save(_messages));
+    }
+  }
   /// 长期事实的条数：让她说「我记着你 N 件事」，而不是编个等级。
   int _factCount = 0;
   String _digest = '';
@@ -867,6 +959,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }).catchError((Object e) {
       debugPrint('[feiyu] budget load FAILED: $e');
     });
+    unawaited(_loadSchedulesAsync());
     SharedUrlStore.load().then((store) {
       if (mounted) _sharedUrls = store;
     }).catchError((Object e) {
@@ -970,7 +1063,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _presenceTimer?.cancel();
     _beatTimer?.cancel();
     _skillBannerTimer?.cancel();
-    _memoryTimer?.cancel();    _input.removeListener(_noteInteraction);
+    _memoryTimer?.cancel();
+    _scheduleTimer?.cancel();    _input.removeListener(_noteInteraction);
     _input.dispose();
     _composerFocus.dispose();
     _scroll.removeListener(_onScroll);
@@ -1746,6 +1840,70 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     {
       'type': 'function',
       'function': {
+        'name': 'make_game',
+        'description': '给主人做一个小游戏 / 小页面，写完他会收到「她做的小玩意」里，点开就能玩。'
+            'html 必须是**一个完整的单文件网页**（HTML+CSS+JS 全在里面），'
+            '不引任何外部 CDN、图片、字体（他可能离线玩）；用触摸操作，别用键盘；'
+            '画布尺寸跟着窗口走，别写死 960x540。'
+            '玩法要简单能上手，能玩上几分钟。代码别加解释性注释和说明文字。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'title': {'type': 'string', 'description': '作品名，例如「接住小鱼」'},
+            'html': {'type': 'string', 'description': '完整的单文件 HTML'},
+            'note': {'type': 'string', 'description': '一句话说明怎么玩'},
+          },
+          'required': ['title', 'html'],
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
+        'name': 'schedule_create',
+        'description': '定一个到点的提醒：到时间你就主动在对话里说那句话。'
+            '选且只选一种时间：at（某个具体时刻，ISO 格式，例如 2026-12-04T07:00:00）、'
+            'daily（每天，HH:mm）、weekly（"周三 09:00"）、every_minutes（每隔多少分钟）。'
+            'prompt 填「到点你要说的那句话」，用你自己的口吻，不要写成任务说明。'
+            '主人说「明早七点叫我」就 at；说「每天睡前提醒我」就 daily。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'prompt': {'type': 'string', 'description': '到点你要说的那句话，用你的口吻'},
+            'at': {'type': 'string', 'description': 'ISO 时刻；只响一次'},
+            'daily': {'type': 'string', 'description': 'HH:mm，每天'},
+            'weekly': {'type': 'string', 'description': '如 "3 09:00" 表示周三九点'},
+            'every_minutes': {'type': 'number', 'description': '每隔多少分钟'},
+          },
+          'required': ['prompt'],
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
+        'name': 'schedule_list',
+        'description': '看你手上有哪些定时任务（到点会说的话 + 时间）。主人问「你记了哪些提醒」时用它。',
+        'parameters': {'type': 'object', 'properties': {}},
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
+        'name': 'schedule_delete',
+        'description': '取消一个定时任务。用 schedule_list 拿到的 id。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'id': {'type': 'string', 'description': 'schedule_list 里的 id'},
+          },
+          'required': ['id'],
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
         'name': 'remember',
         'description': '把值得长期记住的一件事写进长期记忆。适合：对方的偏好、约定、正在做的项目、重要经历。'
             '一条只写一个事实，用陈述句，不超过 30 字。',
@@ -2035,6 +2193,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '一条一句话，不要记流水账；'
           '③ draw 在主人电脑上的 ComfyUI 里画图，画好会自动出现在对话里；'
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
+          '⑦ make_game 给主人做小游戏：单个 HTML 文件，不引外部 CDN 和图片，触摸操作，'
+          '画布跟着窗口走。他说「做个XX」就写，写完在「她做的小玩意」里能点开。'
           '④ footprint 把当下这一刻收进足迹——只有真的打动你、值得多年后回看的瞬间才用，'
           '普通对话不用记。宁可漏记，也不要为了记录而记录。'
           '⑥ recall_sources 回头查你自己读过的东西：搜过的网页、抓过的文章、心跳里刷到的标题，'
@@ -2696,6 +2856,50 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }).join('\n');
       return '我读过、且对得上「$q」的有 ${found.length} 条：\n$lines\n\n'
           '要细节就 fetch_url 打开那个地址读正文；引用时把地址给主人。';
+    }
+    if (name == 'make_game') {
+      final String title = (args['title'] ?? '').toString().trim();
+      final String html = extractHtml((args['html'] ?? '').toString());
+      if (title.isEmpty || html.trim().isEmpty) return '标题或代码是空的，没存。';
+      final Game? game = await _gameStore.save(
+        title: title,
+        html: html,
+        note: (args['note'] ?? '').toString(),
+      );
+      if (game == null) return '没存成（内容为空或写盘失败）。';
+      _openGamesHint();
+      return '做好了：「${game.title}」，在「她做的小玩意」里，点开就能玩。';
+    }
+    if (name == 'schedule_create') {
+      final String text = (args['prompt'] ?? '').toString().trim();
+      if (text.isEmpty) return '要说的话不能空着。';
+      final now = DateTime.now();
+      final item = buildSchedule(prompt: text, args: args, now: now);
+      if (item == null) {
+        return '这个时间我没法定：要么格式不认识，要么已经过去了。'
+            '换个说法再试（例如 at=2026-12-04T07:00:00、daily=07:30、weekly="3 09:00"）。';
+      }
+      setState(() => _schedules = <ScheduleItem>[..._schedules, item]);
+      unawaited(_saveSchedules());
+      _armScheduleTimer();
+      return '定好了：${describeSchedule(item)}，到点我说「${item.prompt}」。';
+    }
+    if (name == 'schedule_list') {
+      if (_schedules.isEmpty) return '我手上没有定时任务。';
+      final lines = <String>['我记着的：'];
+      for (final item in _schedules) {
+        lines.add('- ${describeSchedule(item)}${item.enabled ? '' : '（已停）'}：${item.prompt}');
+      }
+      return lines.join('\n');
+    }
+    if (name == 'schedule_delete') {
+      final String id = (args['id'] ?? '').toString().trim();
+      final before = _schedules.length;
+      final next = <ScheduleItem>[for (final item in _schedules) if (item.id != id) item];
+      if (next.length == before) return '没找到这个 id 的任务（可能已经取消了）。';
+      setState(() => _schedules = next);
+      unawaited(_saveSchedules());
+      return '取消了。';
     }
     if (name == 'dsh_task') {
       final task = (args['task'] ?? '').toString().trim();
@@ -6185,6 +6389,15 @@ class _SettingsPageState extends State<SettingsPage> {
                     title: '记忆体检',
                     subtitle: '记得多厚、有没有说法打架、哪些星快灭了',
                     onTap: widget.memory == null ? null : _openHealth,
+                  ),
+                  _SettingsTile(
+                    key: const ValueKey('settings-open-games'),
+                    icon: Icons.sports_esports_outlined,
+                    title: '她做的小玩意',
+                    subtitle: '让她写个小游戏，写好点开就能玩',
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(builder: (_) => const GamesPage()),
+                    ),
                   ),
                 ],
               ),

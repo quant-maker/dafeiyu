@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.36.0';
+const String kFeiyuVersion = '0.37.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.37.0',
+    note: '会定闹钟了：说「明早七点叫我」「每天睡前提醒我喝水」，到点她自己说那句话；'
+        '关着 App 时错过的，下次打开会补一句并说明晚了。'
+        '还会写小游戏了：说「给我做个接鱼的游戏」，她写好放在「她做的小玩意」里，点开就能玩。',
+  ),
   (
     version: '0.36.0',
     note: '记性从「只记得今天」扩到前几天：昨天、前天说的事会带日期摆在眼前，'

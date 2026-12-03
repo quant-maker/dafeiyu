@@ -1,0 +1,42 @@
+import 'package:feiyu/companion/game.dart';
+import 'package:feiyu/companion/game_store.dart';
+import 'package:feiyu/ui/games_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeStore extends GameStore {
+  _FakeStore(this.games);
+
+  final List<Game> games;
+
+  @override
+  Future<List<Game>> list() async => games;
+
+  @override
+  Future<void> remove(String id) async {}
+}
+
+Widget _app(Widget child) => MaterialApp(home: child);
+
+void main() {
+  testWidgets('没有作品时说清怎么让她做，而不是一个空白页', (tester) async {
+    await tester.pumpWidget(_app(GamesPage(store: _FakeStore(const <Game>[]))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('给我做个小游戏'), findsOneWidget);
+  });
+
+  testWidgets('有作品就列出来，标题和说明都在', (tester) async {
+    final game = Game(
+      id: 'g1',
+      title: '接住小鱼',
+      html: '<p>x</p>',
+      note: '点屏幕移动',
+      createdAt: DateTime(2026, 12, 3),
+    );
+    await tester.pumpWidget(_app(GamesPage(store: _FakeStore(<Game>[game]))));
+    await tester.pumpAndSettle();
+    expect(find.text('接住小鱼'), findsOneWidget);
+    expect(find.text('点屏幕移动'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('game-g1')), findsOneWidget);
+  });
+}
