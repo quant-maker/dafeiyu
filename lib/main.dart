@@ -28,6 +28,7 @@ import 'companion/proactive_context.dart';
 import 'companion/transcript.dart';
 import 'companion/turn_status.dart';
 import 'companion/changelog.dart';
+import 'companion/keyless_search.dart';
 import 'companion/fetch_fallback.dart';
 import 'companion/self_life.dart';
 import 'companion/voice.dart';
@@ -2945,6 +2946,43 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       // key 不通就退回抓取那套，别因为一个坏 key 就不搜了
     }
+    // 免 key 的第一方接口：Tavily / Exa / TinyFish 三家挨个试，谁先给结果用谁。
+    // 这是 DSH 那个 keyless 插件走的路，实测三家在这台机器上都通（1.5~2.2 秒）。
+    for (final KeylessBackend backend in kKeylessBackends) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse(backend.url),
+              headers: <String, String>{
+                'content-type': 'application/json',
+                'user-agent': kKeylessUserAgent,
+                ...keylessHeaders(backend),
+              },
+              body: jsonEncode(keylessBody(backend, query)),
+            )
+            .timeout(const Duration(seconds: 12));
+        if (res.statusCode != 200) {
+          debugPrint('[feiyu] ${backend.id} HTTP ${res.statusCode}');
+          continue;
+        }
+        final raw = parseKeyless(
+            backend.id, utf8.decode(res.bodyBytes, allowMalformed: true), limit: 8);
+        if (raw.isEmpty) continue;
+        // 语义搜索不保证标题里带关键词：过滤空了就用原顺序，别把好结果扔掉
+        final filtered = onlyRelevant(raw, query);
+        final web = filtered.isNotEmpty ? filtered : raw;
+        final newsHtml = await grab(searchUrls(query).first);
+        return (
+          news: newsHtml == null ? const <SearchHit>[] : parseGoogleNewsRss(newsHtml),
+          web: web,
+          failed: const <String>[],
+          cooling: const <({String engine, int retryInSec})>[],
+        );
+      } catch (e) {
+        debugPrint('[feiyu] ${backend.id} failed: $e');
+      }
+    }
+
     final urls = searchUrls(query);
     final newsHtml = await grab(urls[0]);
     final failed = <String>[if (newsHtml == null) 'Google News'];

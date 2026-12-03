@@ -37,7 +37,7 @@ const List<SearchProvider> kSearchProviders = <SearchProvider>[
     id: 'free',
     label: '免 key',
     needsKey: false,
-    hint: '抓结果页（360 / 必应 RSS / DDG），不用填 key；会随各家改版。',
+    hint: '先用 Tavily / Exa / TinyFish 的免 key 接口，都不行才抓结果页（360 等）。',
   ),
   SearchProvider(
     id: 'tavily',

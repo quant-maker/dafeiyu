@@ -658,6 +658,136 @@ async function providerSearch(provider, key, q) {
     })
 }
 
+// 免 key 的第一方搜索接口：Tavily / Exa / TinyFish 的 keyless 模式。
+// 出处：lovehin/dsh-websearch-keyless（OpenCode 的 WebSearch 也是这么接的）。
+// 实测 2026-12-03 三家都通，1.5~2.2 秒，比抓结果页干净，也不怕改版。
+const KEYLESS = [
+  {
+    id: 'tavily-keyless',
+    url: 'https://api.tavily.com/search',
+    headers: { 'x-tavily-access-mode': 'keyless', 'x-client-name': 'opencode2' },
+    body: (q) => ({ query: q, search_depth: 'basic', chunks_per_source: 3, max_results: 8 }),
+    hits: (text) => {
+      const d = JSON.parse(text)
+      const rows = Array.isArray(d?.results) ? d.results : []
+      return rows.map((r) => ({ url: r?.url, title: r?.title, snippet: r?.content }))
+    },
+  },
+  {
+    id: 'exa-keyless',
+    url: 'https://mcp.exa.ai/mcp',
+    headers: { accept: 'application/json, text/event-stream' },
+    body: (q) => ({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'web_search_exa', arguments: { query: q, numResults: 8 } },
+    }),
+    hits: (text) => {
+      const payload = mcpText(parseMcp(text))
+      if (!payload) return []
+      return payload
+        .split(/\r?\n\r?\n---\r?\n\r?\n/)
+        .map((block) => {
+          const url = /^URL:\s*(.+)$/m.exec(block)?.[1]
+          const title = /^Title:\s*(.+)$/m.exec(block)?.[1]
+          const snippet = /^(?:Highlights|Text):\s*\n?([\s\S]*)$/m.exec(block)?.[1]
+          return { url, title, snippet }
+        })
+    },
+  },
+  {
+    id: 'tinyfish-keyless',
+    url: 'https://agent.tinyfish.ai/mcp',
+    headers: { accept: 'application/json, text/event-stream', 'x-tinyfish-access-mode': 'keyless' },
+    body: (q) => ({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'search', arguments: { query: q } },
+    }),
+    hits: (text) => {
+      const payload = mcpText(parseMcp(text))
+      if (!payload) return []
+      const d = JSON.parse(payload)
+      const rows = Array.isArray(d?.results) ? d.results : []
+      return rows.map((r) => ({ url: r?.url, title: r?.title, snippet: r?.snippet }))
+    },
+  },
+]
+
+// MCP 回包可能是纯 JSON，也可能是 SSE（event: message + data: {...}）
+function parseMcp(text) {
+  const trimmed = String(text || '').trim()
+  if (trimmed.startsWith('{')) {
+    try {
+      const direct = JSON.parse(trimmed)
+      if (direct && (direct.result !== undefined || direct.error !== undefined)) return direct
+    } catch {
+      /* 继续按 SSE 找 */
+    }
+  }
+  for (const line of trimmed.split(/\r?\n/)) {
+    const t = line.trim()
+    if (!t.startsWith('data:')) continue
+    const data = t.slice(5).trim()
+    if (!data || data === '[DONE]') continue
+    try {
+      const parsed = JSON.parse(data)
+      if (parsed && (parsed.result !== undefined || parsed.error !== undefined)) return parsed
+    } catch {
+      /* 半截帧，跳过 */
+    }
+  }
+  return null
+}
+
+function mcpText(payload) {
+  if (!payload || payload.error !== undefined) return ''
+  const content = payload?.result?.content
+  if (!Array.isArray(content)) return ''
+  const block = content.find((c) => c && c.type === 'text' && typeof c.text === 'string')
+  return block ? block.text : ''
+}
+
+async function keylessSearch(q) {
+  for (const backend of KEYLESS) {
+    try {
+      const res = await fetch(backend.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'user-agent': 'opencode/1.0',
+          ...backend.headers,
+        },
+        body: JSON.stringify(backend.body(q)),
+        signal: AbortSignal.timeout(12_000),
+      })
+      if (!res.ok) continue
+      const text = await res.text()
+      const rows = backend.hits(text)
+      const hits = rows
+        .filter((r) => r && r.title && /^https?:\/\//.test(String(r.url || '')))
+        .slice(0, 8)
+        .map((r) => {
+          let snippet = String(r.snippet || '').replace(/\s+/g, ' ').trim()
+          if (snippet.length > 200) snippet = snippet.slice(0, 200) + '…'
+          return {
+            title: String(r.title),
+            source: hostOf(String(r.url)),
+            url: String(r.url),
+            when: '',
+            snippet,
+          }
+        })
+      if (hits.length) return { via: backend.id, hits }
+    } catch {
+      /* 这家不通就换下一家 */
+    }
+  }
+  return null
+}
+
 // 搜过的先记十分钟：这网络里每家的额度就那么点，同一句话问两遍不该再撞一次。
 const searchCache = new Map()
 const SEARCH_CACHE_MS = 10 * 60 * 1000
@@ -690,6 +820,17 @@ async function searchWeb(req, res) {
       return res.end(JSON.stringify(payload))
     }
     // key 不通就继续走抓取，别因为一个坏 key 整条路都不通
+  }
+
+  const keyless = await keylessSearch(q).catch(() => null)
+  if (keyless && keyless.hits.length) {
+    const newsXml = await grabXml(
+      `https://news.google.com/rss/search?q=${enc}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`,
+    )
+    const payload = { news: parseNews(newsXml), web: keyless.hits, failed: [], via: keyless.via }
+    searchCache.set(q, { at: Date.now(), payload })
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    return res.end(JSON.stringify(payload))
   }
 
   const newsXml = await grabXml(

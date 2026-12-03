@@ -8,10 +8,15 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.34.0';
+const String kFeiyuVersion = '0.35.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.35.0',
+    note: '搜东西先用 Tavily / Exa / TinyFish 的免 key 接口（真标题真摘要，一两秒回来），'
+        '三家都不行才退回去抓结果页；不用注册、不用填 key。',
+  ),
   (
     version: '0.34.0',
     note: '搜东西这层拆开了：谁去搜可以换（免 key 抓页面 / Tavily / Exa / Brave / Serper），'
