@@ -94,38 +94,31 @@ function fetchPage(req, res) {
   }
   const HTML_LIMIT = 8000
   const JSON_LIMIT = 512000
-  const client = target.startsWith('https') ? https : http
-  const request = client.get(
-    target,
-    // Let Node choose the address family (autoSelectFamily does happy-eyeballs).
-    // Pinning family:4 broke hosts whose IPv4 path is blackholed while IPv6
-    // works: www.v2ex.com/api hung for the full 20s that way, then answered in
-    // ~270ms once the pin was removed.
-    { headers: { 'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)', accept: 'text/html,text/plain,*/*' }, timeout: 20000 },
-    (up) => {
-      if (up.statusCode && up.statusCode >= 300 && up.statusCode < 400 && up.headers.location) {
-        up.resume()
-        res.writeHead(302, { location: up.headers.location })
-        return res.end()
-      }
-      // JSON feeds (HN / V2EX / GitHub) must pass through byte-for-byte: the
-      // tag-strip pipeline turns them into invalid JSON. HTML/text keeps the
-      // old strip + 8k path.
-      const isJson = String(up.headers['content-type'] || '').toLowerCase().includes('json')
-      const limit = isJson ? JSON_LIMIT : HTML_LIMIT
-      const chunks = []
-      let size = 0
-      up.on('data', (c) => {
-        if (size < limit) {
-          chunks.push(c)
-          size += c.length
+
+  // 一条路不通就换下一条。GitHub 在这边直连基本是不通的，但它自己的
+  // raw / jsdelivr 通，allorigins 也能代抓——她不该试一次就回「打不开」。
+  const attempts = fetchAttempts(target)
+  ;(async () => {
+    const failures = []
+    for (const candidate of attempts) {
+      try {
+        const up = await fetch(candidate, {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(20000),
+          headers: { 'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)', accept: 'text/html,text/plain,application/json,*/*' },
+        })
+        if (!up.ok) {
+          failures.push(`${new URL(candidate).host}: HTTP ${up.status}`)
+          continue
         }
-      })
-      up.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf8')
+        const isJson = String(up.headers.get('content-type') || '').toLowerCase().includes('json')
+        const raw = isJson
+          ? (await up.text()).slice(0, JSON_LIMIT)
+          : (await up.text()).slice(0, 512000)
+        const note = candidate === target ? '' : '（原地址取不到，换了条路）\n'
         if (isJson) {
           res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-          res.end(raw.slice(0, JSON_LIMIT))
+          res.end(note + raw)
           return
         }
         const text = raw
@@ -141,15 +134,31 @@ function fetchPage(req, res) {
           .trim()
           .slice(0, HTML_LIMIT)
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(text)
-      })
-    },
-  )
-  request.on('timeout', () => request.destroy(new Error('timeout')))
-  request.on('error', (e) => {
-    if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
-    res.end('fetch error: ' + e.message)
-  })
+        res.end(note + text)
+        return
+      } catch (e) {
+        failures.push(`${(() => { try { return new URL(candidate).host } catch { return candidate } })()}: ${e.message}`)
+      }
+    }
+    res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+    res.end('fetch error: ' + failures.join('; '))
+  })()
+}
+
+// 同一个页面的备选取法（顺序即优先级）。
+function fetchAttempts(target) {
+  const out = [target]
+  const blob = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/.exec(target)
+  if (blob) {
+    out.push(`https://raw.githubusercontent.com/${blob[1]}/${blob[2]}/${blob[3]}/${blob[4]}`)
+    out.push(`https://cdn.jsdelivr.net/gh/${blob[1]}/${blob[2]}@${blob[3]}/${blob[4]}`)
+  }
+  const raw = /^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/.exec(target)
+  if (raw) {
+    out.push(`https://cdn.jsdelivr.net/gh/${raw[1]}/${raw[2]}@${raw[3]}/${raw[4]}`)
+  }
+  out.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`)
+  return out
 }
 
 // ComfyUI lives on another port (e.g. 8188), so browsers block direct calls.

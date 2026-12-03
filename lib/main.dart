@@ -27,6 +27,7 @@ import 'companion/proactive_context.dart';
 import 'companion/transcript.dart';
 import 'companion/turn_status.dart';
 import 'companion/changelog.dart';
+import 'companion/fetch_fallback.dart';
 import 'companion/self_life.dart';
 import 'companion/voice.dart';
 import 'companion/initiative_budget.dart';
@@ -1713,7 +1714,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       'type': 'function',
       'function': {
         'name': 'fetch_url',
-        'description': '抓取一个网页的正文文字，用于回答需要上网查资料的问题。只接受 http/https 链接。',
+        'description': '抓取一个网页的正文文字，用于回答需要上网查资料的问题。只接受 http/https 链接。'
+            '打不开时会自动换路（GitHub 的文件走 raw / jsdelivr，其它走第三方代抓），'
+            '你不用问主人「要不要换个镜像试试」——换路是这一层自己做的。'
+            '要是几条路都取不到，就照实说哪一处没打开，别装作读到了。',
         'parameters': {
           'type': 'object',
           'properties': {
@@ -1980,6 +1984,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '像人：话是少，但你说话不敷衍，我习惯了。||| 倒是你昨晚那句「算了」，我到现在还没缓过来。',
       '允许不完整：说半句、只回「嗯」、突然跳到自己想到的事，都行。'
           '如果没把握就直说"我不确定"，别硬编。',
+      '重试、换镜像、换地址这些是你自己的活，别拿来问主人'
+          '（「要我换个镜像再试试不？」这种话别再说）。'
+          '试完还不行，就说清「哪一步不通、我还能做什么」，一句话讲完，别推给他决定。',
       _timeContext(),
       timelineBlock(<RecentTurn>[
         for (final Message m in _messages)
@@ -3029,21 +3036,50 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _engineBlockedUntil.remove(engine);
   }
 
+  /// 取网页：一条路不通就换下一条（GitHub 直连在这边是不通的）。
+  ///
+  /// 主人报过：她说「GitHub 我试了，代理回 502」，然后问要不要换镜像。
+  /// 她不该只试一次，也不该来问——该自己换着试，取到什么说什么。
   Future<String> _fetchPage(String url) async {
-    const limit = 6000;
-    if (kIsWeb) {
-      // Browsers cannot fetch arbitrary sites (CORS), so the local server does it.
-      final proxy = '${Uri.base.origin}/fetch?url=${Uri.encodeComponent(url)}';
-      final res = await http.get(Uri.parse(proxy)).timeout(const Duration(seconds: 25));
-      if (res.statusCode != 200) throw Exception('代理 HTTP ${res.statusCode}');
-      final text = utf8.decode(res.bodyBytes, allowMalformed: true);
-      return text.length > limit ? text.substring(0, limit) : text;
+    final List<String> attempts = fetchAttempts(url);
+    final List<String> failures = <String>[];
+    for (final String candidate in attempts) {
+      try {
+        final String text = kIsWeb
+            ? await _fetchViaServer(candidate)
+            : await _fetchDirect(candidate);
+        if (text.trim().isNotEmpty) {
+          return usedFallback(url, candidate)
+              ? '（原地址打不开，换了一条路取的）\n$text'
+              : text;
+        }
+        failures.add('${Uri.tryParse(candidate)?.host ?? candidate}：空页面');
+      } catch (e) {
+        failures.add('${Uri.tryParse(candidate)?.host ?? candidate}：${_briefError(e)}');
+      }
     }
+    throw Exception(fetchFailure(attempts));
+  }
+
+  Future<String> _fetchViaServer(String url) async {
+    final proxy = '${Uri.base.origin}/fetch?url=${Uri.encodeComponent(url)}';
+    final res = await http.get(Uri.parse(proxy)).timeout(const Duration(seconds: 25));
+    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+    final String text = utf8.decode(res.bodyBytes, allowMalformed: true);
+    return text.length > 6000 ? text.substring(0, 6000) : text;
+  }
+
+  Future<String> _fetchDirect(String url) async {
     final res = await http
         .get(Uri.parse(url), headers: {'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)'})
         .timeout(const Duration(seconds: 25));
     if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-    return _htmlToText(utf8.decode(res.bodyBytes, allowMalformed: true), limit);
+    return _htmlToText(utf8.decode(res.bodyBytes, allowMalformed: true), 6000);
+  }
+
+  static String _briefError(Object e) {
+    final String s = e.toString().replaceFirst('Exception: ', '');
+    return s.length > 40 ? '${s.substring(0, 40)}…' : s;
   }
 
   static String _htmlToText(String html, int limit) {
