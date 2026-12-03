@@ -21,6 +21,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.avatarBase64,
     required this.onFootprints,
     required this.onComfy,
+    this.onGames,
     this.onConsole,
     this.comfyOnline,
     required this.onNewChat,
@@ -36,6 +37,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String? avatarBase64;
   final VoidCallback onFootprints;
   final VoidCallback onComfy;
+
+  /// 她做的小玩意（小游戏）。没做过也不影响：点进去是「还没有」。
+  final VoidCallback? onGames;
 
   /// 指挥台（电脑上的 DSH）。没配工具箱地址时为 null，按钮直接不出现。
   final VoidCallback? onConsole;
@@ -132,6 +136,14 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                   ? null
                   : (comfyOnline! ? AppPalette.mint : AppPalette.danger),
             ),
+            if (onGames != null) ...<Widget>[
+              const SizedBox(width: 4),
+              _ActionIcon(
+                icon: Icons.sports_esports_outlined,
+                tooltip: '她做的小玩意',
+                onPressed: onGames!,
+              ),
+            ],
             if (onConsole != null) ...<Widget>[
               const SizedBox(width: 4),
               _ActionIcon(

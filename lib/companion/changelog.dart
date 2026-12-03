@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.37.0';
+const String kFeiyuVersion = '0.38.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.38.0',
+    note: '小游戏不用再翻设置：她做好后对话里直接落一张「点开玩」的卡片，'
+        '顶上还多了一个游戏手柄的键。她也不再假装自己在玩——之前那句"我还在躲水母"是她编的，'
+        '她看不见屏幕，也拿不到分数。',
+  ),
   (
     version: '0.37.0',
     note: '会定闹钟了：说「明早七点叫我」「每天睡前提醒我喝水」，到点她自己说那句话；'

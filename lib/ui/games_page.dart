@@ -1,6 +1,8 @@
 /// 她写的小游戏：列表 + 点开玩。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../companion/game.dart';
@@ -9,9 +11,12 @@ import 'game_frame.dart';
 import 'tokens.dart';
 
 class GamesPage extends StatefulWidget {
-  const GamesPage({super.key, this.store});
+  const GamesPage({super.key, this.store, this.initial});
 
   final GameStore? store;
+
+  /// 从聊天卡片点进来时要直接打开的那一个。
+  final Game? initial;
 
   @override
   State<GamesPage> createState() => _GamesPageState();
@@ -26,6 +31,12 @@ class _GamesPageState extends State<GamesPage> {
   void initState() {
     super.initState();
     _load();
+    final Game? first = widget.initial;
+    if (first != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_play(first));
+      });
+    }
   }
 
   Future<void> _load() async {

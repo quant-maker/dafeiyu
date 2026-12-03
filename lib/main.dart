@@ -17,6 +17,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'companion/feed_fetch.dart';
 import 'companion/feed_inbox.dart';
 import 'companion/game.dart';
+import 'companion/game_marker.dart';
 import 'companion/game_store.dart';
 import 'companion/heartbeat.dart';
 import 'companion/sanitize.dart';
@@ -769,6 +770,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         action: SnackBarAction(label: '打开', onPressed: () => unawaited(_openGames())),
       ),
     );
+  }
+
+  /// 从聊天里的卡片点开某一个作品。
+  Future<void> _openGameById(String id) async {
+    Game? target;
+    try {
+      final List<Game> games = await _gameStore.list();
+      for (final Game game in games) {
+        if (game.id == id) target = game;
+      }
+    } catch (e) {
+      debugPrint('[feiyu] load game $id failed: $e');
+    }
+    if (!mounted) return;
+    if (target == null) {
+      _snack('这个作品找不到了（可能删了）。要的话我重做一份。');
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => GamesPage(store: _gameStore, initial: target)),
+    );
+  }
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _openGames() async {
@@ -2194,7 +2221,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '③ draw 在主人电脑上的 ComfyUI 里画图，画好会自动出现在对话里；'
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
           '⑦ make_game 给主人做小游戏：单个 HTML 文件，不引外部 CDN 和图片，触摸操作，'
-          '画布跟着窗口走。他说「做个XX」就写，写完在「她做的小玩意」里能点开。'
+          '画布跟着窗口走。他说「做个XX」就写。写好后对话里会自动出现一张卡片，'
+          '他点那张卡片就能玩——所以别让他去设置里翻，也别猜入口在哪。'
+          '你看不见屏幕、也拿不到游戏里的分数：不许问「你玩到第几关了」，'
+          '不许说「我还在躲水母」这种游玩经历，那是编的。'
+          '你能说的是规则（规则是你写的）、以及「哪一步不顺手告诉我，我改」。'
           '④ footprint 把当下这一刻收进足迹——只有真的打动你、值得多年后回看的瞬间才用，'
           '普通对话不用记。宁可漏记，也不要为了记录而记录。'
           '⑥ recall_sources 回头查你自己读过的东西：搜过的网页、抓过的文章、心跳里刷到的标题，'
@@ -2867,8 +2898,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         note: (args['note'] ?? '').toString(),
       );
       if (game == null) return '没存成（内容为空或写盘失败）。';
+      // 卡片直接落在对话里：她自己说不清入口在哪，主人也不用去设置里翻。
+      if (mounted) {
+        setState(() => _messages.add(Message('assistant', gameMessage(game.id, game.title))));
+        unawaited(ChatStore.save(_messages));
+        _scrollToEnd();
+      }
       _openGamesHint();
-      return '做好了：「${game.title}」，在「她做的小玩意」里，点开就能玩。';
+      return '做好了：「${game.title}」。上面那条卡片点开就能玩，别在设置里翻。';
     }
     if (name == 'schedule_create') {
       final String text = (args['prompt'] ?? '').toString().trim();
@@ -4890,6 +4927,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           avatarBase64: _settings?.avatar,
           onFootprints: _openFootprints,
           onComfy: _openComfy,
+          onGames: _openGames,
           // 指挥台不再占主界面一个键：活由她自己决定接不接，主人在聊天里看着就行。
           comfyOnline: _comfyOnline,
           onNewChat: () => unawaited(_clear()),
@@ -4998,6 +5036,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       busy: _busy,
       waitingFirstToken: _waitingFirstToken,
       onOpenImage: _openImage,
+      onOpenGame: _openGameById,
       controller: _scroll,
       avatarBase64: _settings?.avatar,
       userAvatarBase64: _settings?.userAvatar,

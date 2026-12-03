@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../companion/game_marker.dart';
+
 import '../main.dart' show Message;
 import 'bubble.dart';
 import 'tokens.dart';
@@ -29,6 +31,7 @@ class MessageList extends StatelessWidget {
     required this.busy,
     required this.waitingFirstToken,
     required this.onOpenImage,
+    this.onOpenGame,
     this.padding,
     this.controller,
     this.avatarBase64,
@@ -43,6 +46,9 @@ class MessageList extends StatelessWidget {
   final bool busy;
   final bool waitingFirstToken;
   final void Function(String) onOpenImage;
+
+  /// 点开她做的小玩意（聊天里的卡片）。
+  final void Function(String id)? onOpenGame;
   final EdgeInsets? padding;
   final ScrollController? controller;
   final String? avatarBase64;
@@ -102,6 +108,17 @@ class MessageList extends StatelessWidget {
             isLast && busy && !waitingFirstToken && m.role == 'assistant';
 
         final bool picked = selectionMode && selected.contains(i);
+        final ({String id, String title})? game = parseGameMessage(m.content);
+        // 卡片要能点，就不能走可选文本的气泡（它会把点击吃掉）。
+        if (game != null && onOpenGame != null) {
+          return Padding(
+            padding: EdgeInsets.only(top: gap),
+            child: _GameCard(
+              title: game.title,
+              onTap: () => onOpenGame!(game.id),
+            ),
+          );
+        }
         Widget bubble = MessageBubble(
           content: m.content,
           mine: mine,
@@ -184,6 +201,54 @@ class MessageList extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// 聊天里的作品卡片：一个标题加一行「点开玩」，点了直接进游戏。
+class _GameCard extends StatelessWidget {
+  const _GameCard({required this.title, required this.onTap});
+
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Material(
+        color: AppPalette.surfaceAlt,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          key: const ValueKey<String>('game-card'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(Icons.sports_esports_outlined, size: 20, color: AppPalette.primary),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(title, style: AppType.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 2),
+                      Text(
+                        '点开玩 ›',
+                        style: AppType.caption.copyWith(color: AppPalette.text3),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
