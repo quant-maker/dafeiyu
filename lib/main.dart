@@ -3319,7 +3319,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         debugPrint('[feiyu] game review rejected: ${issues.length} issue(s)');
         return verdict;
       }
-      final Game? game = await _gameStore.save(
+      final GameSaveOutcome outcome = await _gameStore.saveDetailed(
         title: title,
         html: html,
         note: (args['note'] ?? '').toString(),
@@ -3327,7 +3327,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ? null
             : (args['id'] ?? '').toString().trim(),
       );
-      if (game == null) return '没存成（内容为空或写盘失败）。';
+      final Game? game = outcome.game;
+      if (game == null) {
+        // 以前只说「没存成」，她分不清是 id 不对还是内容被拦，
+        // 就拿着同一个坏 id 反复重试。现在把原因和下一步都给她。
+        return '没存成：${outcome.reason}\n'
+            '别重复提交同样的东西。先 list_games 看一眼现在有哪些作品，'
+            '再决定是改其中一件（带它的 id）还是新建。';
+      }
       // 卡片直接落在对话里：她自己说不清入口在哪，主人也不用去设置里翻。
       if (mounted) {
         setState(() => _messages.add(Message('assistant', gameMessage(game.id, game.title))));
@@ -3336,11 +3343,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       unawaited(_reloadWorks());
       _openGamesHint();
+      final String wrote = outcome.recovered
+          ? '（你给的 id 对不上，按标题接上了。）'
+          : '';
       if (game.revision > 1) {
-        return '改好了：「${game.title}」第 ${game.revision} 版，还是同一个，没新建。'
-            '上面那条卡片点开就能玩。';
+        return '改好了：「${game.title}」第 ${game.revision} 版，还是同一个，没新建$wrote。'
+            '上面那条卡片点开就能玩，id=${game.id}。';
       }
-      return '做好了：「${game.title}」。上面那条卡片点开就能玩。'
+      return '做好了：「${game.title}」，id=${game.id}$wrote。上面那条卡片点开就能玩。'
           '他玩过会说哪里别扭——那时候**标题别改**，交回来会自动算成同一件的新版本。';
     }
     if (name == 'schedule_create') {

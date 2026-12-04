@@ -33,7 +33,7 @@ const List<BuiltinGame> kBuiltinGames = <BuiltinGame>[
   BuiltinGame(
     id: 'builtin:dust_breach',
     title: '荒漠突围',
-    note: '第一人称射击 · 3 分钟清完敌人 · 建议横屏',
+    note: '第一人称射击 · 不限时 · 5 种武器 · 可开无敌 · 建议横屏',
     asset: 'assets/games/dust_breach.html',
     landscapeHint: true,
   ),

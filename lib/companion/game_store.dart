@@ -12,6 +12,30 @@ const String kGameIndexKey = 'feiyu.games.v1';
 
 String gameHtmlKey(String id) => 'feiyu.game.html.$id';
 
+/// 一次保存的结果。以前只返回 `Game?`，失败时她只知道「没存成」，
+/// 分不清是 id 对不上、内容被拦、还是写盘出错——于是拿同一个坏 id 连试三次。
+class GameSaveOutcome {
+  const GameSaveOutcome({
+    this.game,
+    this.reason = '',
+    this.created = false,
+    this.recovered = false,
+  });
+
+  final Game? game;
+
+  /// 失败原因，直接能给她看的一句话。
+  final String reason;
+
+  /// 这次是新开的，还是在改旧的。
+  final bool created;
+
+  /// id 对不上/不像 id，已经按标题或新建处理了。
+  final bool recovered;
+
+  bool get ok => game != null;
+}
+
 class GameStore {
   GameStore({SharedPreferences? prefs}) : _prefs = prefs;
 
@@ -23,11 +47,20 @@ class GameStore {
   Future<List<Game>> list() async {
     final SharedPreferences prefs = await _open();
     final List<Game> games = <Game>[];
+    int lost = 0;
     for (final Map<String, Object?> meta in gameMetaRows(prefs.getString(kGameIndexKey) ?? '')) {
       final String html = prefs.getString(gameHtmlKey('${meta['id']}')) ?? '';
-      final Game? game = Game.fromJson(meta, html);
+      if (html.trim().isEmpty) {
+        // 索引里有、代码却丢了：留着占位，别让作品凭空消失。
+        lost++;
+      }
+      final Game? game = Game.fromJson(
+        meta,
+        html.trim().isEmpty ? _kLostHtml : html,
+      );
       if (game != null) games.add(game);
     }
+    if (lost > 0) debugPrint('[feiyu] games with missing html: $lost');
     games.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return games;
   }
@@ -39,21 +72,42 @@ class GameStore {
   /// 但模型不一定听话——它经常懒得带 id，于是「改一版」变成「列表里多一件」。
   /// 所以这里补一道：**没带 id 时，如果标题和已有某件一样，就当改那一件。**
   /// 主人看到的才是「改好了」，不是「怎么又来了一个」。
-  Future<Game?> save({
+  Future<GameSaveOutcome> saveDetailed({
     required String title,
     required String html,
     String note = '',
     String? id,
   }) async {
     final String cleanTitle = title.trim();
-    if (cleanTitle.isEmpty) return null;
+    if (cleanTitle.isEmpty) {
+      return const GameSaveOutcome(reason: '标题是空的，没存。');
+    }
     final String body = Game.wrap(html);
-    if (body.trim().isEmpty) return null;
+    if (body.trim().isEmpty) {
+      return const GameSaveOutcome(reason: '代码是空的，没存。');
+    }
+
     final SharedPreferences prefs = await _open();
     final List<Map<String, Object?>> metas = gameMetaRows(prefs.getString(kGameIndexKey) ?? '');
+
     String? keep = id?.trim();
-    if (keep == null || keep.isEmpty) {
-      // 没带 id：按标题认领。同名就是同一件作品在迭代。
+    bool recovered = false;
+    // 模型有时会自己编一个 id，或者把标题当成 id 传过来。
+    if (keep != null && keep.isNotEmpty && !_looksLikeId(keep)) {
+      debugPrint('[feiyu] game save: 不收这个 id（$keep），按标题认领');
+      keep = null;
+      recovered = true;
+    }
+    if (keep != null && keep.isNotEmpty) {
+      final bool exists = metas.any((Map<String, Object?> row) => '${row['id']}' == keep);
+      if (!exists) {
+        // 以前这里直接失败——她就永远卡在这个不存在的 id 上。
+        debugPrint('[feiyu] game save: id 不存在（$keep），改按标题认领');
+        keep = null;
+        recovered = true;
+      }
+    }
+    if (keep == null) {
       final String wanted = _normalizeTitle(cleanTitle);
       for (final Map<String, Object?> row in metas) {
         if (_normalizeTitle('${row['title'] ?? ''}') == wanted) {
@@ -63,11 +117,10 @@ class GameStore {
         }
       }
     }
+
     if (keep != null && keep.isNotEmpty) {
-      var found = false;
       for (final Map<String, Object?> row in metas) {
         if ('${row['id']}' != keep) continue;
-        found = true;
         final DateTime created = (row['createdAt'] as num?) == null
             ? DateTime.now()
             : DateTime.fromMillisecondsSinceEpoch((row['createdAt'] as num).toInt());
@@ -84,12 +137,21 @@ class GameStore {
         row['note'] = revised.note;
         row['revision'] = revision;
         row['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
-        await prefs.setString(kGameIndexKey, jsonEncode(metas));
+        // 先写正文再写索引：索引指向一个已经存在的键，
+        // 反过来的话中途失败就会留下「有目录没文件」的空作品。
         await prefs.setString(gameHtmlKey(keep), body);
-        return revised;
+        await prefs.setString(kGameIndexKey, jsonEncode(metas));
+        final String? back = prefs.getString(gameHtmlKey(keep));
+        if (back == null || back.length != body.length) {
+          return GameSaveOutcome(
+            reason: '写进去了但读不回来（存储没落盘），这次先别告诉主人保存成功。',
+            recovered: recovered,
+          );
+        }
+        return GameSaveOutcome(game: revised, recovered: recovered);
       }
-      if (!found) return null; // id 对不上就别偷偷新建一份
     }
+
     final String fresh = 'g${DateTime.now().microsecondsSinceEpoch}';
     final Game game = Game(
       id: fresh,
@@ -100,10 +162,26 @@ class GameStore {
       revision: 1,
     );
     metas.insert(0, game.toJson());
-    await prefs.setString(kGameIndexKey, jsonEncode(metas));
     await prefs.setString(gameHtmlKey(fresh), body);
-    return game;
+    await prefs.setString(kGameIndexKey, jsonEncode(metas));
+    final String? back = prefs.getString(gameHtmlKey(fresh));
+    if (back == null || back.length != body.length) {
+      return GameSaveOutcome(
+        reason: '写进去了但读不回来（存储没落盘），这次先别告诉主人保存成功。',
+        recovered: recovered,
+      );
+    }
+    return GameSaveOutcome(game: game, created: true, recovered: recovered);
   }
+
+  /// 老接口：只关心成没成。
+  Future<Game?> save({
+    required String title,
+    required String html,
+    String note = '',
+    String? id,
+  }) async =>
+      (await saveDetailed(title: title, html: html, note: note, id: id)).game;
 
   /// 清理历史上「改一版就多一件」留下的重复：同名只留最新的那一份。
   ///
@@ -165,6 +243,18 @@ class GameStore {
     await prefs.remove(gameHtmlKey(id));
   }
 }
+
+/// 正文丢了时占位，点开能看到一句话而不是空白。
+const String _kLostHtml = '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width,initial-scale=1"></head>'
+    '<body style="margin:0;background:#0b1114;color:#e8f1ee;font:15px/1.7 '
+    '-apple-system,sans-serif;padding:24px">'
+    '<p>这个作品的代码没存下来（只剩目录）。</p>'
+    '<p>跟她说「重做一遍」，她会重新写一份。</p></body></html>';
+
+/// id 是 App 生成的 `g<微秒>`，或者内置作品的 `builtin:xxx`。
+bool _looksLikeId(String raw) =>
+    raw.startsWith('builtin:') || RegExp(r'^g\d{6,}$').hasMatch(raw);
 
 /// 索引是模型/老版本写下的，坏一行不该让整个列表消失。
 List<Map<String, Object?>> gameMetaRows(String raw) {

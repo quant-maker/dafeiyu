@@ -106,11 +106,14 @@ void main() {
       expect(list.single.html, contains('v2'));
     });
 
-    test('id 对不上就不偷偷新建（免得主人找不到）', () async {
+    test('id 对不上不失败、不新建：按标题认领（她会卡在坏 id 上连试三次）', () async {
       final store = GameStore();
-      await store.save(title: '接鱼', html: kGoodGame);
-      final ghost = await store.save(title: '接鱼', html: kGoodGame, id: 'nope');
-      expect(ghost, isNull);
+      final saved = await store.save(title: '接鱼', html: kGoodGame);
+      // 拿一个不存在的 id 改版：旧行为是直接失败，她因此连存三次都不成。
+      final again = await store.save(title: '接鱼', html: kGoodGame, id: 'nope');
+      expect(again, isNotNull);
+      expect(again!.id, saved!.id);
+      expect(again.revision, 2);
       expect(await store.list(), hasLength(1));
     });
 
