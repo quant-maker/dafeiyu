@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../companion/game.dart';
+import '../companion/shot_bridge.dart';
 
 class GameFrame extends StatefulWidget {
   const GameFrame({super.key, required this.html});
@@ -24,6 +25,16 @@ class _GameFrameState extends State<GameFrame> {
   void initState() {
     super.initState();
     _load();
+    // 截图：直接调页面里注入的 __feiyuShot()，拿回来是 dataURL 字符串。
+    ShotBridge.registerShooter(() async {
+      try {
+        final Object r = await _controller
+            .runJavaScriptReturningResult('window.__feiyuShot ? __feiyuShot() : ""');
+        ShotBridge.deliver(r.toString());
+      } catch (_) {
+        ShotBridge.fail();
+      }
+    });
   }
 
   @override
@@ -33,7 +44,8 @@ class _GameFrameState extends State<GameFrame> {
   }
 
   void _load() {
-    _controller.loadHtmlString('${Game.defaultStyle}${widget.html}');
+    _controller.loadHtmlString(
+        Game.defaultStyle + widget.html + kShotScript);
   }
 
   @override

@@ -69,7 +69,9 @@ $kThreeMarker
   const stage=document.getElementById('stage');
 
   // ---- 渲染器与色调 ----
-  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
+  // preserveDrawingBuffer: 不开它，toDataURL 截出来是黑的——
+  // 截图（look 工具）就白费了。代价可以忽略。
+  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
   renderer.setSize(innerWidth,innerHeight);
   renderer.outputColorSpace=THREE.SRGBColorSpace;

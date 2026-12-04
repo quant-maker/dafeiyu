@@ -8,10 +8,17 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.45.0';
+const String kFeiyuVersion = '0.46.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.46.0',
+    note: '她能睁眼了：做东西之前先 find_reference 去网上找一张参考图，做完 look 一眼'
+        '（自动拼成「左参考 / 右你做的」对比图），自己挑三处最不像的带数字改，'
+        '改完再看，觉得像了才交给你。这次修好了两处会让截图变黑图的坑：'
+        'WebGL 没开 preserveDrawingBuffer、以及子框架里的定时器不跑。',
+  ),
   (
     version: '0.45.0',
     note: '手办改成真 3D：内置 three.js，做出来的是能上手转的手办展示台'

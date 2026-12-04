@@ -23,6 +23,8 @@ import 'companion/chat_queue.dart';
 import 'companion/design_kit.dart';
 import 'companion/figure_prompt.dart';
 import 'companion/three_toy.dart';
+import 'companion/ref_image.dart';
+import 'companion/shot_compare.dart';
 import 'companion/game_index.dart';
 import 'companion/game_review.dart';
 import 'companion/game_store.dart';
@@ -71,6 +73,7 @@ import 'ui/avatar_mark.dart';
 import 'ui/call_banner.dart';
 import 'ui/chat_app_bar.dart';
 import 'ui/composer.dart';
+import 'ui/game_capture.dart';
 import 'ui/empty_state.dart';
 import 'ui/games_page.dart';
 import 'ui/layout.dart';
@@ -905,6 +908,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// 她在想/在干活时主人还想说的话：排队，不丢，也不打断这一轮。
   final ChatQueue _queue = ChatQueue();
+
+  /// 参考图（她自己找来的，或者主人给的）。
+  Uint8List? _referenceShot;
+  String _referenceFrom = '';
+
+  /// 这一轮结束后要送到她眼前的图（参考图或对比图）＋一句说明。
+  Uint8List? _pendingVisual;
+  String _pendingVisualCaption = '';
+
+  /// 把图排进「下一轮之前先看一眼」。
+  void _stageVisual(Uint8List bytes, String caption) {
+    _pendingVisual = bytes;
+    _pendingVisualCaption = caption;
+  }
+
+  /// 这一轮收尾时把图推出去；推出了就返回 true（队列让位给图）。
+  bool _flushVisual() {
+    final Uint8List? vis = _pendingVisual;
+    if (vis == null || !mounted || _busy) return false;
+    final String caption = _pendingVisualCaption;
+    _pendingVisual = null;
+    _pendingVisualCaption = '';
+    _pendingImage = base64Encode(vis);
+    unawaited(_send(caption));
+    return true;
+  }
   bool _listening = false;
   bool _waitingFirstToken = false;
 
@@ -1906,6 +1935,39 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     {
       'type': 'function',
       'function': {
+        'name': 'find_reference',
+        'description': '去网上抓一张参考图放到自己眼前（后面可以对着改）。'
+            '给一个网页地址（会从 og:image 里挑主图）或图片直链。'
+            '抓完这张图会出现在下一条消息里，你就能看见它。'
+            '主人说「做一个像 X 的东西」「越像越好」时先做这一步。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'url': {'type': 'string', 'description': '网页地址或图片直链'},
+          },
+          'required': ['url'],
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
+        'name': 'look',
+        'description': '睁眼看看自己做的作品：真的渲染一遍、截一张图。'
+            '有参考图时自动拼成「左参考 / 右你的」对比图。'
+            '做完一件东西、或者改完一版，都要用它确认自己改对了没有。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'id': {'type': 'string', 'description': '作品 id；不填就看最新的那件'},
+          },
+          'required': <String>[],
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
         'name': 'list_games',
         'description': '看一眼自己做过哪些作品（id、标题、说明、什么时候做的）。'
             '主人说「那个打地鼠的」但你不确定是哪件时，先用它。',
@@ -2294,7 +2356,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '一条一句话，不要记流水账；'
           '③ draw 在主人电脑上的 ComfyUI 里画图，画好会自动出现在对话里；'
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
-          '⑦ 手办、模型、机甲、摆件、潮玩 → 用 make_game 做 **three.js 3D**，'
+          '⑦ 做东西/做游戏/做手办，按这个顺序走，别一口气糊完就交：\n'
+          '   ① 先 find_reference 找一张参考图（主人给了图就直接用），看清比例再动手；\n'
+          '   ② 写第一版（先搭骨架比例，细节后加）；\n'
+          '   ③ look 一眼：有参考图会自动拼成左右对比图；\n'
+          '   ④ 只看三处最不像的，带数字说出来，然后改同一份；\n'
+          '   ⑤ 再 look 确认。改到你自己觉得像了，再跟主人说做好了。\n'
+          '   截图看不成就老实说「我没法确认」，别假装看过。\n'
+          '   自评最多 4 轮：还像不了就说清差在哪，让主人定方向。\n'
+          '   手办、模型、机甲、摆件、潮玩 → 用 make_game 做 **three.js 3D**，'
           '走潮玩路线（比例夸张、色块干净、磨砂/亚克力/金属漆质感），不是画一张静态图。'
           '写法：以模板为底（转台、三点光、环境反射、软阴影、拖拽旋转缩放都齐了），'
           '把 THREE. 用的脚本位置写成占位符 <!--FEIYU_THREE-->，渲染时会自动内联 three.js。'
@@ -2498,8 +2568,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           }
           convo.add({'role': 'tool', 'tool_call_id': id, 'content': output});
           if (mounted) setState(() => _activity = '');
+          // 已经把图排进队列：这一轮到此为止。她要等图到手才能评，
+          // 硬让她现在开口就是猜。
+          if (_pendingVisual != null) break;
         }
         if (repeats == result.toolCalls.length) break;
+        if (_pendingVisual != null) break;
       }
 
       // 有的模型会把 <tool_call> 当正文吐出来：先洗掉，再判断她到底说没说。
@@ -2509,7 +2583,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (mounted) setState(() {});
       }
       // 工具跑完了却一个字没说：不能让她就这么消失。
-      if (target.content.trim().isEmpty) {
+      // （图还没到手时例外——那是在等截图，不是词穷。）
+      if (target.content.trim().isEmpty && _pendingVisual == null) {
         await _answerWithWhatWeHave(s, convo, target);
       }
 
@@ -2555,8 +2630,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           unawaited(_speak(target.content));
         }
         unawaited(_maybeSummarize(s));
-        // 等她说完再接下一句：排队的话这时候才发。
-        WidgetsBinding.instance.addPostFrameCallback((_) => _flushQueue());
+        // 先把她要看的图送到眼前，再轮到排队的话。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_flushVisual()) return;
+          _flushQueue();
+        });
         if (target.content.trim().isNotEmpty) _afterReplyOpportunities();
         if (_dayAnchorPending) {
           _dayAnchorPending = false;
@@ -3031,6 +3109,80 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _gameStore.remove(id);
       unawaited(_reloadWorks());
       return '删掉了：「${target.title}」。';
+    }
+    if (name == 'find_reference') {
+      final String url = (args['url'] ?? '').toString().trim();
+      if (url.isEmpty) return '要给一个地址：网页或图片直链都行。';
+      if (mounted) setState(() => _activity = '正在取参考图…');
+      Uint8List? img = await downloadImage(url);
+      String from = url;
+      if (img == null) {
+        // 也可能给的是网页：抓正文里那张主图
+        final String page = await _fetchRawPage(url);
+        final String? found = findImageUrl(page, Uri.parse(url));
+        if (found == null) {
+          return '那个地址里没找到能用的图。换个图片直链，或者让主人发一张给你。';
+        }
+        from = found;
+        img = await downloadImage(found);
+      }
+      if (mounted) setState(() => _activity = '');
+      if (img == null) return '图下载失败（太大 / 不是图片 / 打不开）。让主人发一张，或者换个地址。';
+      _referenceShot = img;
+      _referenceFrom = from;
+      _stageVisual(
+        img,
+        '〔参考图〕这是你找来的参考：$from\n'
+        '先把它看清楚：整体头身比、肩宽、腿长、色块划分、标志性部件各在哪。'
+        '然后说三句：你打算怎么搭骨架（带数字尺寸），第一刀先改哪里。',
+      );
+      return '参考图拿到了（${(img.length / 1024).round()}KB），下一步就送到你眼前。'
+          '看到之后再开口，别凭印象说。';
+    }
+    if (name == 'look') {
+      final List<Game> games = await _gameStore.list();
+      if (games.isEmpty) return '还没有作品。先做一个，再来照镜子。';
+      final String wantId = (args['id'] ?? '').toString().trim();
+      Game target = games.first;
+      for (final Game g in games) {
+        if (g.id == wantId) target = g;
+      }
+      if (!mounted) return '界面已经关了，没法开页面截图。';
+      if (mounted) setState(() => _activity = '正在渲染她的作品…');
+      String html = target.html;
+      if (html.contains(kThreeMarker)) {
+        html = inlineThree(html, await loadThreeSource());
+      }
+      if (!mounted) return '界面已经关了，没法开页面截图。';
+      final NavigatorState nav = Navigator.of(context);
+      final Uint8List? shot = await captureGameHtml(nav, html);
+      if (mounted) setState(() => _activity = '');
+      if (shot == null) {
+        return '没截到画面：这个页面里没有 canvas（比如纯 DOM 的游戏），截不了。'
+            '你要是想确认造型，就改用 canvas/three.js 画。';
+      }
+      final Uint8List? ref = _referenceShot;
+      if (ref != null) {
+        final Uint8List? cmp = await composeSideBySide(ref, shot,
+            leftLabel: '参考', rightLabel: '《${target.title}》');
+        if (cmp != null) {
+          _stageVisual(
+            cmp,
+            '〔对比图〕左＝参考（${_referenceFrom.isEmpty ? '主人给的' : _referenceFrom}），'
+            '右＝你做的《${target.title}》。\n'
+            '只挑三处最不像的，每条带数字（头身比、腿长占比、肩宽、颜色、部件位置）。'
+            '说完就用 make_game 带 id 改同一份，改完再 look 一次确认。',
+          );
+          return '对比图做好了，下一步送到你眼前。看完只说三处最不像的，然后直接改。';
+        }
+      }
+      _stageVisual(
+        shot,
+        '〔截图〕这是你做的《${target.title}》现在的样子。\n'
+        '先自己看：像不像你要做的东西？哪三处最不像？（带数字）'
+        '觉得还能改就改同一份，改完再 look。',
+      );
+      return '截到图了（${(shot.length / 1024).round()}KB），下一步送到你眼前。';
     }
     if (name == 'list_games') {
       final List<Game> games = await _gameStore.list();
@@ -3590,6 +3742,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     }
     throw Exception(fetchFailure(attempts));
+  }
+
+  /// 抓原始 HTML（用来找 og:image）。正文清洗不能用在找图这一步。
+  Future<String> _fetchRawPage(String url) async {
+    try {
+      final http.Response res = kIsWeb
+          ? await http
+              .get(Uri.parse('${Uri.base.origin}/fetch?url=${Uri.encodeComponent(url)}'))
+              .timeout(const Duration(seconds: 25))
+          : await http.get(Uri.parse(url), headers: <String, String>{
+              'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)',
+            }).timeout(const Duration(seconds: 25));
+      if (res.statusCode != 200) return '';
+      final String text = utf8.decode(res.bodyBytes, allowMalformed: true);
+      return text.length > 200000 ? text.substring(0, 200000) : text;
+    } catch (_) {
+      return '';
+    }
   }
 
   Future<String> _fetchViaServer(String url) async {

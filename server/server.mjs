@@ -83,6 +83,67 @@ function proxyApi(req, res) {
   req.pipe(upstream)
 }
 
+// 图片下载代理：/fetch 只回文本（8KB 截断），参考图得原样给字节。
+// 网页版跨域取图会被 CORS 拦、画到 canvas 上还会污染，所以走这里。
+const IMG_LIMIT = 8 * 1024 * 1024
+
+function sniffImage(buf, upstreamType) {
+  if (buf.length > 12) {
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png'
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg'
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif'
+    if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return 'image/webp'
+  }
+  return /^image\//i.test(upstreamType || '') ? upstreamType : ''
+}
+
+async function proxyImage(req, res) {
+  const u = new URL(req.url || '/', 'http://127.0.0.1')
+  const target = u.searchParams.get('url') || ''
+  if (!/^https?:\/\//i.test(target)) {
+    res.writeHead(400, { 'content-type': 'application/json' })
+    return res.end(JSON.stringify({ error: 'url must be http(s)' }))
+  }
+  const failures = []
+  for (const candidate of fetchAttempts(target)) {
+    try {
+      const up = await fetch(candidate, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(25000),
+        headers: {
+          'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)',
+          accept: 'image/avif,image/webp,image/png,image/jpeg,*/*',
+        },
+      })
+      if (!up.ok) {
+        failures.push(`${new URL(candidate).host}: HTTP ${up.status}`)
+        continue
+      }
+      const buf = Buffer.from(await up.arrayBuffer())
+      if (buf.length > IMG_LIMIT) {
+        failures.push(`${new URL(candidate).host}: 图太大 (${buf.length}B)`)
+        continue
+      }
+      const type = sniffImage(buf, up.headers.get('content-type'))
+      if (!type) {
+        failures.push(`${new URL(candidate).host}: 不是图片`)
+        continue
+      }
+      res.writeHead(200, {
+        'content-type': type,
+        'content-length': buf.length,
+        'cache-control': 'no-store',
+        'access-control-allow-origin': '*',
+      })
+      return res.end(buf)
+    } catch (e) {
+      failures.push(`${new URL(candidate).host}: ${e.message}`)
+    }
+  }
+  res.writeHead(502, { 'content-type': 'application/json' })
+  res.end(JSON.stringify({ error: '图片取不到', attempts: failures }))
+}
+
 // Browsers cannot fetch arbitrary sites (CORS), so the model's fetch_url tool
 // goes through this endpoint instead. Returns plain text, already stripped.
 function fetchPage(req, res) {
@@ -1051,6 +1112,7 @@ const server = http.createServer((req, res) => {
   if ((req.url || '').startsWith('/comfyctl')) return handleComfyCtl(req, res)
   if ((req.url || '').startsWith('/comfy')) return proxyComfy(req, res)
   if ((req.url || '').startsWith('/search')) return searchWeb(req, res)
+  if ((req.url || '').startsWith('/img')) return proxyImage(req, res)
   if ((req.url || '').startsWith('/fetch')) return fetchPage(req, res)
   if (req.url === '/healthz') return res.writeHead(200).end('ok')
   return serveStatic(req, res)

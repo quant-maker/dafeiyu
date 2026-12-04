@@ -83,6 +83,12 @@ List<GameIssue> reviewGame(String html) {
       fatal: false,
     ));
   }
+  if (usesThree && !text.contains('preserveDrawingBuffer')) {
+    issues.add(const GameIssue(
+      'WebGL 没开 preserveDrawingBuffer，look 截图会得到一张黑图（她没法自检）。',
+      fatal: false,
+    ));
+  }
   if (usesThree && !RegExp(r'environment|PMREMGenerator|envMap').hasMatch(text)) {
     issues.add(const GameIssue(
       '没有环境反射，材质会死板。抄模板里那段 studioEnv()。',
