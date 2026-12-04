@@ -8,10 +8,15 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.41.0';
+const String kFeiyuVersion = '0.41.1';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.41.1',
+    note: '只是修发布：Android 构建撞上 Maven 限流、macOS 部署目标没抬够，'
+        '上一版因此没有出包。功能和 0.41.0 一样。',
+  ),
   (
     version: '0.41.0',
     note: '作品能照着你的反馈改了：她记得自己做过哪几件（id 和说明摆在眼前），'

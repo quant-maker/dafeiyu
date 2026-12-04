@@ -1,5 +1,8 @@
 allprojects {
     repositories {
+        // 同上：先镜像，后官方，少撞 429。
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
         google()
         mavenCentral()
     }

@@ -11,6 +11,11 @@ pluginManagement {
     includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
 
     repositories {
+        // 上次发布卡在这里：Maven Central 对 CI 出口 IP 回了 429 Too Many Requests，
+        // 构建直接失败。阿里云的 maven 镜像是同一批包的只读镜像，先问它再问官方，
+        // 官方 429 也不至于把整个构建打死。
+        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
         google()
         mavenCentral()
         gradlePluginPortal()

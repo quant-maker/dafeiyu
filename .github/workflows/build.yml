@@ -108,7 +108,9 @@ jobs:
       # defaults to 10.14, which makes `pod install` refuse to resolve.
       - name: Raise macOS deployment target
         run: |
-          sed -i '' 's/MACOSX_DEPLOYMENT_TARGET = 10.14;/MACOSX_DEPLOYMENT_TARGET = 11.0;/g' \
+          # 模板这几年换过三回默认值（10.14 / 10.15 / 11.0），所以别盯死一个数字：
+          # 任何 10.x 一律抬到 11.0。speech_to_text 要求 macOS 11+。
+          sed -i '' -E 's/MACOSX_DEPLOYMENT_TARGET = 10\.[0-9]+;/MACOSX_DEPLOYMENT_TARGET = 11.0;/g' \
             macos/Runner.xcodeproj/project.pbxproj || true
           if grep -q '^platform :osx' macos/Podfile; then
             sed -i '' "s/^platform :osx.*/platform :osx, '11.0'/" macos/Podfile
