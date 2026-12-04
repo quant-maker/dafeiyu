@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.42.1';
+const String kFeiyuVersion = '0.43.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.43.0',
+    note: '她忙的时候不再堵住你的嘴：想说什么直接打、直接发，话会排队，'
+        '她这一轮说完自动接着答。排队的那几句显示在输入框上方，点 ✕ 能撤掉。'
+        '停止键一直在旁边，不打断她也能用。',
+  ),
   (
     version: '0.42.1',
     note: '改版不再冒出新的来：她交回同名作品会算成同一件的下一版（列表标「第 N 版」），'

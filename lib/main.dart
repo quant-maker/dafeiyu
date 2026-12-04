@@ -19,6 +19,7 @@ import 'companion/feed_inbox.dart';
 import 'companion/game.dart';
 import 'companion/game_marker.dart';
 import 'companion/builtin_games.dart';
+import 'companion/chat_queue.dart';
 import 'companion/game_index.dart';
 import 'companion/game_review.dart';
 import 'companion/game_store.dart';
@@ -898,6 +899,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Settings? _settings;
   bool _busy = false;
+
+  /// 她在想/在干活时主人还想说的话：排队，不丢，也不打断这一轮。
+  final ChatQueue _queue = ChatQueue();
   bool _listening = false;
   bool _waitingFirstToken = false;
 
@@ -2321,9 +2325,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _send([String? override]) async {
     final text = (override ?? _input.text).trim();
     final s = _settings;
-    if ((text.isEmpty && _pendingImage == null) || _busy) return;
+    if (text.isEmpty && _pendingImage == null) return;
     if (s == null || s.apiKey.isEmpty || s.baseUrl.isEmpty || s.model.isEmpty) {
       setState(() => _error = '先在右上角设置里填 Base URL、API Key 和模型名');
+      return;
+    }
+    if (_busy) {
+      // 不打断她，也不吞掉这句话：排着，等她这轮完事接着说。
+      _enqueue(text, _pendingImage);
       return;
     }
     // 发送按钮抢走焦点的话，回车/下一步还能接着打字。
@@ -2378,6 +2387,34 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _runCallReply(reply);
     }
     if (mounted) _armPresence();
+  }
+
+  void _enqueue(String text, String? image) {
+    if (text.isEmpty && image == null) return;
+    setState(() {
+      _queue.add(QueuedSay(
+        text: text.isEmpty ? '（看这张图）' : text,
+        image: image,
+      ));
+      _input.clear();
+      _pendingImage = null;
+      _error = null;
+    });
+    _scrollToEnd();
+  }
+
+  void _dequeueAt(int index) {
+    setState(() => _queue.removeAt(index));
+  }
+
+  /// 这一轮结束、她闲下来了，就把排队的下一句发出去。
+  void _flushQueue() {
+    if (!mounted || _busy || _queue.isEmpty) return;
+    final QueuedSay? next = _queue.take();
+    if (next == null) return;
+    setState(() {});
+    _pendingImage = next.image;
+    unawaited(_send(next.text));
   }
 
   Future<String> _runAgent() async {
@@ -2504,6 +2541,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           unawaited(_speak(target.content));
         }
         unawaited(_maybeSummarize(s));
+        // 等她说完再接下一句：排队的话这时候才发。
+        WidgetsBinding.instance.addPostFrameCallback((_) => _flushQueue());
         if (target.content.trim().isNotEmpty) _afterReplyOpportunities();
         if (_dayAnchorPending) {
           _dayAnchorPending = false;
@@ -5132,6 +5171,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     ),
                   ),
                   if (_busy) _turnStatusBar(),
+                  if (_queue.isNotEmpty) _queueBar(),
                   if (_pendingImage != null) _pendingImageBar(),
                   if (_listening) _listeningBar(),
                   if (_skillUp != null) _skillUpBar(),
@@ -5146,6 +5186,50 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ),
     ),
   );
+  }
+
+  /// 排队的几句：一句一个，点 ✕ 可以撤掉。
+  Widget _queueBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+      child: Row(
+        children: <Widget>[
+          Text(
+            '排队 ${_queue.length}',
+            style: AppType.caption.copyWith(color: AppPalette.text3),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SizedBox(
+              height: 30,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _queue.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 6),
+                itemBuilder: (BuildContext context, int index) {
+                  final QueuedSay item = _queue[index];
+                  return InputChip(
+                    key: ValueKey<String>('queued-$index'),
+                    label: Text(
+                      item.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    labelStyle: AppType.caption.copyWith(color: AppPalette.text2),
+                    backgroundColor: AppPalette.surfaceAlt,
+                    side: BorderSide.none,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    deleteIcon: const Icon(Icons.close, size: 14),
+                    onDeleted: () => _dequeueAt(index),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _errorBar() {
@@ -5286,7 +5370,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onSend: _send,
         onStop: _stop,
         onSubmitted: (_) => _send(),
-        hint: _listening ? '正在听…' : '和大肥鱼说点什么…',
+        hint: _listening
+            ? '正在听…'
+            : _busy
+                ? '她还在忙，这句会排队'
+                : '和大肥鱼说点什么…',
         inCall: _inCall,
         onCall: _enterCall,
         onHangup: _hangup,
@@ -7537,4 +7625,3 @@ class _SettingsSwitch extends StatelessWidget {
     );
   }
 }
-

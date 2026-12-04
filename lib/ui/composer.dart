@@ -124,25 +124,40 @@ class Composer extends StatelessWidget {
                       size: 36,
                       onPressed: busy ? null : onCall,
                     ),
-                  GhostIconButton(
-                    icon: listening
-                        ? Icons.stop_circle_outlined
-                        : Icons.mic_none,
-                    tooltip: listening ? '停止' : '说话',
-                    color: listening ? AppPalette.primary : null,
-                    onPressed: busy ? null : onMic,
+                  // 她忙的时候仍然能打字：一打字，发送键就回来（发出去＝排队），
+                  // 停止键一直在旁边。以前这里只有「停止」，等于把话堵回去了。
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: controller,
+                    builder: (BuildContext context, TextEditingValue value, _) {
+                      final bool hasDraft = value.text.trim().isNotEmpty;
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (!busy)
+                            GhostIconButton(
+                              icon: listening
+                                  ? Icons.stop_circle_outlined
+                                  : Icons.mic_none,
+                              tooltip: listening ? '停止' : '说话',
+                              color: listening ? AppPalette.primary : null,
+                              onPressed: onMic,
+                            ),
+                          if (inCall)
+                            _HangupButton(onHangup: onHangup)
+                          else if (busy) ...<Widget>[
+                            GhostIconButton(
+                              icon: Icons.stop_circle,
+                              tooltip: '停止生成',
+                              color: AppPalette.danger,
+                              onPressed: onStop,
+                            ),
+                            if (hasDraft) _PressableSend(onSend: onSend, tooltip: '排队发送'),
+                          ] else
+                            _PressableSend(onSend: onSend),
+                        ],
+                      );
+                    },
                   ),
-                  if (inCall)
-                    _HangupButton(onHangup: onHangup)
-                  else if (busy)
-                    GhostIconButton(
-                      icon: Icons.stop_circle,
-                      tooltip: '停止生成',
-                      color: AppPalette.danger,
-                      onPressed: onStop,
-                    )
-                  else
-                    _PressableSend(onSend: onSend),
                 ],
               ),
             ),
@@ -188,9 +203,10 @@ class _HangupButton extends StatelessWidget {
 
 /// The 42px outlined send button with a subtle press-in feedback.
 class _PressableSend extends StatefulWidget {
-  const _PressableSend({required this.onSend});
+  const _PressableSend({required this.onSend, this.tooltip = '发送'});
 
   final VoidCallback onSend;
+  final String tooltip;
 
   @override
   State<_PressableSend> createState() => _PressableSendState();
@@ -215,7 +231,7 @@ class _PressableSendState extends State<_PressableSend> {
         scale: _pressed ? .96 : 1,
         duration: const Duration(milliseconds: 120),
         child: Tooltip(
-          message: '发送',
+          message: widget.tooltip,
           child: Container(
             width: 42,
             height: 42,
