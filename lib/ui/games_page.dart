@@ -61,6 +61,20 @@ class _GamesPageState extends State<GamesPage> {
   }
 
   Future<void> _playBuiltin(BuiltinGame game) async {
+    // 整目录游戏：直接把入口交给 iframe/WebView，相对路径才找得到它自己的资源。
+    final String? url = loadBuiltinEntry(game.id);
+    if (url != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => _GamePage(
+            title: game.title,
+            url: url,
+            landscapeHint: game.landscapeHint,
+          ),
+        ),
+      );
+      return;
+    }
     final String html = await loadBuiltinHtml(game.id);
     if (!mounted) return;
     if (html.isEmpty) {
@@ -133,6 +147,14 @@ class _GamesPageState extends State<GamesPage> {
                       onTap: () => _playBuiltin(game),
                     ),
                   ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14, top: 2),
+                  child: Text(
+                    '内置作品来自 cc-ai.cn 的公开归档，版权归各自作者，只作个人体验；'
+                    '名字后面带作者的，可以去站上找原帖。',
+                    style: AppType.caption.copyWith(color: AppPalette.text3),
+                  ),
+                ),
                 const SizedBox(height: 6),
                 const _SectionLabel('她做的'),
                 if (_games.isEmpty)
@@ -224,12 +246,16 @@ class _Badge extends StatelessWidget {
 class _GamePage extends StatefulWidget {
   const _GamePage({
     required this.title,
-    required this.html,
+    this.html = '',
+    this.url,
     this.landscapeHint = false,
   });
 
   final String title;
   final String html;
+
+  /// 整目录内置游戏的入口 asset；给了就不看 [html]。
+  final String? url;
   final bool landscapeHint;
 
   @override
@@ -250,6 +276,10 @@ class _GamePageState extends State<_GamePage> {
   }
 
   Future<void> _prepare() async {
+    if (widget.url != null) {
+      setState(() => _html = '');
+      return;
+    }
     String html = widget.html;
     if (html.contains(kThreeMarker)) {
       final String source = await loadThreeSource();
@@ -285,7 +315,9 @@ class _GamePageState extends State<_GamePage> {
       body: SafeArea(
         child: _html == null
             ? const Center(child: CircularProgressIndicator())
-            : GameFrame(html: _html!),
+            : widget.url != null
+                ? GameFrame(url: widget.url)
+                : GameFrame(html: _html!),
       ),
     );
   }

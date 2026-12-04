@@ -1,8 +1,12 @@
 // ignore_for_file: deprecated_member_use
-/// web 上渲染她写的 HTML：一个 sandbox iframe。
+/// web 上渲染游戏页面：一个 iframe。
 ///
 /// 用 iframe 而不是把 HTML 插进页面，是为了让游戏自己的 CSS/JS 关在框里：
 /// 她写的 `body{background:black}` 不会把大肥鱼的界面一起刷黑。
+///
+/// 两种来源：
+/// · [html]：她写的一段 HTML，塞进 srcdoc
+/// · [url]：内置的整目录游戏，直接按 src 打开（相对路径才找得到自己的 js/字体）
 library;
 
 // ignore: avoid_web_libraries_in_flutter
@@ -18,9 +22,12 @@ import '../companion/game.dart';
 import '../companion/shot_bridge.dart';
 
 class GameFrame extends StatefulWidget {
-  const GameFrame({super.key, required this.html});
+  const GameFrame({super.key, this.html = '', this.url});
 
   final String html;
+
+  /// 直接打开的页面地址（内置整目录游戏用），相对当前站点根。
+  final String? url;
 
   @override
   State<GameFrame> createState() => _GameFrameState();
@@ -42,7 +49,7 @@ class _GameFrameState extends State<GameFrame> {
   @override
   void didUpdateWidget(GameFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.html != widget.html) _mount();
+    if (oldWidget.html != widget.html || oldWidget.url != widget.url) _mount();
   }
 
   @override
@@ -74,23 +81,39 @@ class _GameFrameState extends State<GameFrame> {
     });
   }
 
+  /// 内置目录游戏：asset 在构建产物里的实际地址。
+  String? get _srcUrl {
+    final String? u = widget.url;
+    if (u == null || u.isEmpty) return null;
+    return u.startsWith('assets/') ? 'assets/$u' : u;
+  }
+
+  void _apply(html.IFrameElement el) {
+    final String? src = _srcUrl;
+    if (src != null) {
+      el.src = src;
+    } else {
+      el.srcdoc = Game.defaultStyle + widget.html + kShotScript;
+    }
+  }
+
   void _mount() {
-    final String doc = Game.defaultStyle + widget.html + kShotScript;
     _listen();
     // 同一个 viewType 不能注册两次：注册过就只更新 iframe 里的内容。
     if (_mounted.contains(_viewType)) {
       final html.IFrameElement? el =
           html.document.getElementById(_viewType) as html.IFrameElement?;
-      el?.srcdoc = doc;
-      _lastFrame = el;
-      _bind(el);
+      if (el != null) {
+        _apply(el);
+        _lastFrame = el;
+        _bind(el);
+      }
       return;
     }
     _mounted.add(_viewType);
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (int viewId) {
       final html.IFrameElement el = html.IFrameElement()
         ..id = _viewType
-        ..srcdoc = doc
         ..style.border = 'none'
         ..style.width = '100%'
         ..style.height = '100%'
@@ -99,6 +122,7 @@ class _GameFrameState extends State<GameFrame> {
         ..setAttribute('allow', 'autoplay; fullscreen; gamepad; pointer-lock')
         ..setAttribute('allowfullscreen', 'true')
         ..setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-popups');
+      _apply(el);
       _lastFrame = el;
       _bind(el);
       return el;

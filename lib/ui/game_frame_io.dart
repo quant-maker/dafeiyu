@@ -1,4 +1,9 @@
-/// 安卓/桌面上渲染她写的 HTML：WebView。
+/// 安卓/桌面上渲染游戏页面：WebView。
+///
+/// 两种来源：
+/// · [html]：她写的一段 HTML，直接塞进去
+/// · [url]：内置的整目录游戏，走 loadFlutterAsset，让相对路径能找到自己的
+///   js/css/字体（先落盘再加载，Android 不允许 WebView 直接读别的目录）
 library;
 
 import 'package:flutter/material.dart';
@@ -8,9 +13,12 @@ import '../companion/game.dart';
 import '../companion/shot_bridge.dart';
 
 class GameFrame extends StatefulWidget {
-  const GameFrame({super.key, required this.html});
+  const GameFrame({super.key, this.html = '', this.url});
 
   final String html;
+
+  /// 内置整目录游戏的入口 asset（例如 assets/games/fable/games/x/index.html）。
+  final String? url;
 
   @override
   State<GameFrame> createState() => _GameFrameState();
@@ -40,12 +48,16 @@ class _GameFrameState extends State<GameFrame> {
   @override
   void didUpdateWidget(GameFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.html != widget.html) _load();
+    if (oldWidget.html != widget.html || oldWidget.url != widget.url) _load();
   }
 
   void _load() {
-    _controller.loadHtmlString(
-        Game.defaultStyle + widget.html + kShotScript);
+    final String? asset = widget.url;
+    if (asset != null && asset.isNotEmpty) {
+      _controller.loadFlutterAsset(asset);
+      return;
+    }
+    _controller.loadHtmlString(Game.defaultStyle + widget.html + kShotScript);
   }
 
   @override

@@ -6,11 +6,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('内置作品 id 唯一，asset 路径都在 assets/games/ 下', () {
+  test('内置作品 id 唯一，单文件走 asset、整目录走 dir，路径都在 assets/games/ 下', () {
     final ids = kBuiltinGames.map((g) => g.id).toSet();
     expect(ids.length, kBuiltinGames.length);
     for (final g in kBuiltinGames) {
-      expect(g.asset, startsWith('assets/games/'));
+      // 两种形态必须二选一：一种都没有就是打包漏了，两个都有是接线接岔了。
+      final bool single = g.asset.isNotEmpty;
+      final bool folder = g.dir.isNotEmpty;
+      expect(single || folder, isTrue, reason: '${g.id} 没有 asset 也没有 dir');
+      if (single) {
+        expect(folder, isFalse, reason: '${g.id} 两种形态都给了');
+        expect(g.asset, startsWith('assets/games/'));
+        expect(g.asset, endsWith('.html'));
+      } else {
+        expect(g.dir, startsWith('assets/games/'));
+        expect(g.dir, endsWith('/'));
+        expect(g.entry, contains('.html'));
+        expect(g.entryAsset, startsWith(g.dir));
+      }
       expect(g.title.trim(), isNotEmpty);
       expect(g.note.trim(), isNotEmpty);
     }
@@ -46,7 +59,14 @@ void main() {
         findsOneWidget);
     // 内置的不该有删除按钮
     expect(find.byTooltip('删掉'), findsNothing);
+
+    // 内置现在有十几件，「她做的」在下面，要滚下去才看得到。
+    await tester.scrollUntilVisible(
+      find.text('她做的'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('她做的'), findsOneWidget);
-    expect(find.textContaining('做个游戏'), findsOneWidget);
+    expect(find.textContaining('还没有', skipOffstage: false), findsOneWidget);
   });
 }

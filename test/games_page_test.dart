@@ -25,7 +25,13 @@ void main() {
   testWidgets('没有作品时说清怎么让她做，而不是一个空白页', (tester) async {
     await tester.pumpWidget(_app(GamesPage(store: _FakeStore(const <Game>[]))));
     await tester.pumpAndSettle();
-    expect(find.textContaining('做个游戏'), findsOneWidget);
+    // 内置作品有十几件占满首屏，「她做的」这一节在下面。
+    await tester.scrollUntilVisible(
+      find.textContaining('还没有'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('还没有'), findsOneWidget);
   });
 
   testWidgets('有作品就列出来，标题和说明都在', (tester) async {
@@ -38,6 +44,11 @@ void main() {
     );
     await tester.pumpWidget(_app(GamesPage(store: _FakeStore(<Game>[game]))));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('game-g1')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('接住小鱼'), findsOneWidget);
     expect(find.text('点屏幕移动'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('game-g1')), findsOneWidget);

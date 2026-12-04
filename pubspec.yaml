@@ -109,6 +109,25 @@ flutter:
 
   assets:
     - assets/games/
+    - assets/games/fable/games/_mirror/lanternfall/
+    - assets/games/fable/games/_mirror/what-the-water-keeps/
+    - assets/games/fable/games/_mirror/what-the-water-keeps/assets/fonts/
+    - assets/games/fable/games/_mirror/what-the-water-keeps/src/
+    - assets/games/fable/games/_mirror/what-the-water-keeps/src/engine/
+    - assets/games/fable/games/_shared/
+    - assets/games/fable/games/_shared/fonts/
+    - assets/games/fable/games/_shared/mediapipe/
+    - assets/games/fable/games/daedalus/
+    - assets/games/fable/games/emberdeep/
+    - assets/games/fable/games/fivemin/
+    - assets/games/fable/games/gametest/
+    - assets/games/fable/games/randomgame/
+    - assets/games/fable/games/saltline/
+    - assets/games/fable/games/shuttlestrike/
+    - assets/games/fable/games/sternenjaeger/
+    - assets/games/fable/games/towerdefence/
+    - assets/games/fable/games/tuktuk/
+    - assets/games/fable/games/webshoot/
     - assets/vendor/
     - assets/scene/
     - assets/avatar/

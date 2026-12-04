@@ -8,10 +8,17 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.50.0';
+const String kFeiyuVersion = '0.51.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.51.0',
+    note: '内置了 cc-ai.cn 那站的 14 款「离线可玩」作品：盐线、水所收藏、灯落、余烬深渊、'
+        '星辰猎手、羽球对决、代达罗斯、宇宙临时工、几猫3A大作、破晓、鹰旗、顶点赛道、'
+        '突突车、病原体防线。没有拼成一段字符串（相对路径会全废），而是整目录放进 assets、'
+        'web 用 iframe src、安卓用 loadFlutterAsset 打开，游戏自己的 js/css/字体都找得到。',
+  ),
   (
     version: '0.50.0',
     note: '「她的作品」存不稳的坑修了：她对上了不存在的 id 会直接失败、反复重试——现在'
