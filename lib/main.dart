@@ -25,6 +25,7 @@ import 'companion/figure_prompt.dart';
 import 'companion/three_toy.dart';
 import 'companion/ref_image.dart';
 import 'companion/ref_pick.dart';
+import 'companion/image_shrink.dart';
 import 'companion/shot_compare.dart';
 import 'companion/game_index.dart';
 import 'companion/game_review.dart';
@@ -76,6 +77,7 @@ import 'ui/chat_app_bar.dart';
 import 'ui/composer.dart';
 import 'ui/game_capture.dart';
 import 'ui/game_shot_hidden.dart';
+import 'ui/paste_image.dart';
 import 'ui/empty_state.dart';
 import 'ui/games_page.dart';
 import 'ui/layout.dart';
@@ -950,6 +952,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final Set<int> _selected = <int>{};
   String? _error;
   String? _pendingImage;
+
+  /// 粘贴监听的取消函数（只有 web 真的需要）。
+  void Function()? _cancelPaste;
+
+  /// 剪贴板里的图：缩一缩再当成待发送的附件。
+  Future<void> _onPastedImage(Uint8List bytes) async {
+    try {
+      final Uint8List? small = await shrinkForChat(bytes);
+      if (small == null || !mounted) return;
+      setState(() => _pendingImage = base64Encode(small));
+    } catch (e) {
+      debugPrint('[feiyu] paste image FAILED: $e');
+      if (mounted) setState(() => _error = '这张图读不出来：$e');
+    }
+  }
+
+  /// 「粘贴图片」：安卓没有粘贴事件，只能主动问原生要一次。
+  Future<void> _pasteFromClipboard() async {
+    final Uint8List? raw = await readClipboardImage();
+    if (raw == null) {
+      if (mounted) setState(() => _error = '剪贴板里没有图片');
+      return;
+    }
+    await _onPastedImage(raw);
+  }
   String _voiceHint = '';
   http.Client? _client;
   int _turnsSinceDigest = 0;
@@ -1026,6 +1053,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       onHide: _noteHidden,
       onShow: _noteShown,
     );
+    _cancelPaste = listenClipboardImages(_onPastedImage);
     _preview = kIsWeb && Uri.base.queryParameters['seed'] == '1';
     _scroll.addListener(_onScroll);
     _input.addListener(_noteInteraction);
@@ -1136,6 +1164,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _cancelPaste?.call();
     _callPhase = CallPhase.off;
     unawaited(_speech.stop());
     unawaited(_tts.stop());
@@ -1832,6 +1861,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 _pickImage(ImageSource.gallery);
               },
             ),
+            if (!kIsWeb && clipboardImageSupported)
+              ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                leading: const Icon(Icons.content_paste_outlined),
+                title: const Text('粘贴图片'),
+                subtitle: const Text('截图后在别处复制，来这里取'),
+                onTap: () {
+                  Navigator.pop(context);
+                  unawaited(_pasteFromClipboard());
+                },
+              ),
           ],
         ),
       ),

@@ -8,10 +8,17 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.48.0';
+const String kFeiyuVersion = '0.49.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.49.0',
+    note: '剪贴板里的图能直接贴进对话框了：网页版截图后 Ctrl+V 就出现在输入框上方；'
+        '安卓没有粘贴事件，改成「+ → 粘贴图片」主动去读系统剪贴板。'
+        '贴进来的图会先缩到长边 1280 再发，不把上下文撑爆。'
+        '不支持读图的平台会直说，不装作贴上了。',
+  ),
   (
     version: '0.48.0',
     note: '她看自己的作品不再闪到作品页：网页版先试后台渲染（iframe 压在界面下面，'
