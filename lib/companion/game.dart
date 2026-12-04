@@ -15,6 +15,7 @@ class Game {
     required this.html,
     required this.createdAt,
     this.note = '',
+    this.revision = 1,
   });
 
   final String id;
@@ -25,11 +26,16 @@ class Game {
   /// 她自己写的一句话说明（怎么玩、改了什么）。
   final String note;
 
+  /// 第几版。改一次 +1——主人要能看出「还是那一件，改好了」，
+  /// 而不是「怎么又冒出来一个新的」。
+  final int revision;
+
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
         'title': title,
         'note': note,
         'createdAt': createdAt.millisecondsSinceEpoch,
+        'revision': revision,
       };
 
   static Game? fromJson(Object? raw, String html) {
@@ -37,12 +43,14 @@ class Game {
     final String title = '${raw['title'] ?? ''}'.trim();
     final int at = (raw['createdAt'] as num?)?.toInt() ?? 0;
     if (title.isEmpty || at <= 0) return null;
+    final int revision = (raw['revision'] as num?)?.toInt() ?? 1;
     return Game(
       id: '${raw['id'] ?? ''}',
       title: title,
       note: '${raw['note'] ?? ''}',
       html: html,
       createdAt: DateTime.fromMillisecondsSinceEpoch(at),
+      revision: revision < 1 ? 1 : revision,
     );
   }
 

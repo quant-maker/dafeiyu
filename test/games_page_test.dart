@@ -13,6 +13,9 @@ class _FakeStore extends GameStore {
   Future<List<Game>> list() async => games;
 
   @override
+  Future<int> mergeSameTitle() async => 0;
+
+  @override
   Future<void> remove(String id) async {}
 }
 

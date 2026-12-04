@@ -41,6 +41,8 @@ class _GamesPageState extends State<GamesPage> {
   }
 
   Future<void> _load() async {
+    // 以前「改一版多一件」堆下来的同名作品，打开时收拾掉。
+    await _store.mergeSameTitle();
     final List<Game> games = await _store.list();
     if (!mounted) return;
     setState(() {
@@ -153,9 +155,13 @@ class _GamesPageState extends State<GamesPage> {
                       leading: const Icon(Icons.sports_esports_outlined),
                       title: Text(game.title),
                       subtitle: Text(
-                        game.note.isEmpty
-                            ? '${game.createdAt.month} 月 ${game.createdAt.day} 日'
-                            : game.note,
+                        <String>[
+                          if (game.revision > 1) '第 ${game.revision} 版',
+                          if (game.note.isEmpty)
+                            '${game.createdAt.month} 月 ${game.createdAt.day} 日'
+                          else
+                            game.note,
+                        ].join(' · '),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),

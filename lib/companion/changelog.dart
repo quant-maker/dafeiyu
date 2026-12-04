@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.42.0';
+const String kFeiyuVersion = '0.42.1';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.42.1',
+    note: '改版不再冒出新的来：她交回同名作品会算成同一件的下一版（列表标「第 N 版」），'
+        '打开作品页时也会把以前多出来的同名重复件合并掉。'
+        '另外她能删掉你要删的作品了。',
+  ),
   (
     version: '0.42.0',
     note: '内置了一款真能玩的：荒漠突围（程序生成的第一人称射击，3 分钟清完敌人）。'

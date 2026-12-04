@@ -16,7 +16,8 @@ String worksPromptLine(List<Game> games, {int limit = 5}) {
   for (final Game game in recent) {
     if (count >= limit) break;
     final String note = game.note.trim();
-    buffer.write('\n· ${game.title}（id=${game.id}）'
+    final String ver = game.revision > 1 ? '·第${game.revision}版' : '';
+    buffer.write('\n· ${game.title}（id=${game.id}$ver）'
         '${note.isEmpty ? '' : '：$note'}');
     count++;
   }
