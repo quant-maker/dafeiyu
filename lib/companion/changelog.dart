@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.40.0';
+const String kFeiyuVersion = '0.41.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.41.0',
+    note: '作品能照着你的反馈改了：她记得自己做过哪几件（id 和说明摆在眼前），'
+        '你说「太难」「太丑」「没意思」，她会先读那份代码、只改你指的地方、交回同一份。'
+        '不用你告诉她 id，也不用她猜你说的是哪件。',
+  ),
   (
     version: '0.40.0',
     note: '「小玩意」改成「她的作品」，并且立了规矩：不过关的做不出来。'

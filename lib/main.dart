@@ -18,6 +18,7 @@ import 'companion/feed_fetch.dart';
 import 'companion/feed_inbox.dart';
 import 'companion/game.dart';
 import 'companion/game_marker.dart';
+import 'companion/game_index.dart';
 import 'companion/game_review.dart';
 import 'companion/game_store.dart';
 import 'companion/heartbeat.dart';
@@ -761,6 +762,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   final GameStore _gameStore = GameStore();
 
+  /// 「她的作品」最近几件，摆在提示里。主人说「这个太难了」时她得知道是哪件。
+  String _worksLine = '';
+
+  Future<void> _reloadWorks() async {
+    try {
+      final List<Game> games = await _gameStore.list();
+      if (!mounted) return;
+      setState(() => _worksLine = worksPromptLine(games));
+    } catch (e) {
+      debugPrint('[feiyu] load works failed: $e');
+    }
+  }
+
   /// 作品做好了：提示一句，别拿整页盖住正在聊的天。
   void _openGamesHint() {
     if (!mounted) return;
@@ -988,6 +1002,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       debugPrint('[feiyu] budget load FAILED: $e');
     });
     unawaited(_loadSchedulesAsync());
+    unawaited(_reloadWorks());
     SharedUrlStore.load().then((store) {
       if (mounted) _sharedUrls = store;
     }).catchError((Object e) {
@@ -1868,6 +1883,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     {
       'type': 'function',
       'function': {
+        'name': 'list_games',
+        'description': '看一眼自己做过哪些作品（id、标题、说明、什么时候做的）。'
+            '主人说「那个打地鼠的」但你不确定是哪件时，先用它。',
+        'parameters': {
+          'type': 'object',
+          'properties': {'limit': {'type': 'number', 'description': '最多几件，默认 10'}},
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
+        'name': 'read_game',
+        'description': '读一份自己以前写的作品代码。要改版（主人说太难/太丑/没意思）之前必须先用它，'
+            '看清现在的结构再动手；只改他说的那部分，别重写。',
+        'parameters': {
+          'type': 'object',
+          'properties': {
+            'id': {'type': 'string', 'description': '作品 id'},
+          },
+          'required': ['id'],
+        },
+      },
+    },
+    {
+      'type': 'function',
+      'function': {
         'name': 'make_game',
         'description': '给主人做一个小游戏，写完在对话里出现卡片，点开就能玩。'
             '**不要随手糊一个**：先想清楚一句话能说清的玩法核心（「接东西」「躲」「点破」），'
@@ -2217,6 +2259,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (s.memoryEnabled) _memoryIndex,
       if (s.memoryEnabled) _timeline,
       kWritingRules,
+      if (_worksLine.isNotEmpty) _worksLine,
       '你可以调用这些工具：'
           '① search_web 上网搜（问到现在的事、某个人/公司/产品的近况、你拿不准的新闻，先搜再答，'
           '只给关键词）；② fetch_url 抓网页正文（搜到链接想细看、或对方给了链接时用，别凭空猜网页内容）；'
@@ -2227,7 +2270,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '⑦ make_game 给主人做游戏，标准是「能玩、好看」，不是糊一个出来交差：'
           '先定一句能说清的玩法核心，一局 60 秒内，有分数、重开、难度递进、命中反馈。'
           '单个 HTML，不引外部资源，音效用 WebAudio 现场合成。'
-          '他会说哪里不好玩——那就带 id 改同一份，别每次新建。'
+          '他会说哪里不好玩（太难、太丑、没意思）：先 read_game 看清现在的代码，'
+          '只改他说的那部分，用同一个 id 交回，并说清改了什么。别每次新建一份。'
           '不合格的东西（没输入、没动画、外链资源、写死画布）会被直接退回，你改完再交。'
           '宁可少做，也别做一堆粗糙的。写好后对话里自动出现卡片，别让他去设置里翻。'
           '你看不见屏幕、也拿不到游戏里的分数：不许问「你玩到第几关了」，'
@@ -2895,6 +2939,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return '我读过、且对得上「$q」的有 ${found.length} 条：\n$lines\n\n'
           '要细节就 fetch_url 打开那个地址读正文；引用时把地址给主人。';
     }
+    if (name == 'list_games') {
+      final List<Game> games = await _gameStore.list();
+      if (games.isEmpty) return '我还没做过作品。';
+      final num? raw = args['limit'] is num ? args['limit'] as num : num.tryParse('${args['limit']}');
+      final int limit = (raw ?? 10).toInt().clamp(1, 50);
+      final StringBuffer buffer = StringBuffer('我做过的：');
+      for (final Game game in games.take(limit)) {
+        final String note = game.note.trim();
+        buffer.write('\n· ${game.title}（id=${game.id}）'
+            '${note.isEmpty ? '' : '：$note'}');
+      }
+      return buffer.toString();
+    }
+    if (name == 'read_game') {
+      final String id = (args['id'] ?? '').toString().trim();
+      if (id.isEmpty) return '要给 id。用 list_games 看有哪些。';
+      final List<Game> games = await _gameStore.list();
+      Game? target;
+      for (final Game game in games) {
+        if (game.id == id) target = game;
+      }
+      if (target == null) return '没有这个 id 的作品（可能删了）。用 list_games 看一眼。';
+      return '《${target.title}》的当前代码（${target.html.length} 字符）：\n'
+          '${clipGameHtml(target.html)}';
+    }
     if (name == 'make_game') {
       final String title = (args['title'] ?? '').toString().trim();
       final String html = extractHtml((args['html'] ?? '').toString());
@@ -2921,6 +2990,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         unawaited(ChatStore.save(_messages));
         _scrollToEnd();
       }
+      unawaited(_reloadWorks());
       _openGamesHint();
       return '做好了：「${game.title}」。上面那条卡片点开就能玩。'
           '他玩过会说哪里别扭，那时候带上 id 改同一份。';
