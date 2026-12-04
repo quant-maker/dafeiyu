@@ -108,6 +108,7 @@ flutter:
   # see https://flutter.dev/to/font-from-package
 
   assets:
+    - assets/games/
     - assets/scene/
     - assets/avatar/
     - assets/icons/

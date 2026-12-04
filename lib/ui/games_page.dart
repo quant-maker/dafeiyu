@@ -1,10 +1,11 @@
-/// 她写的小游戏：列表 + 点开玩。
+/// 她写的作品 + 内置作品：列表 + 点开玩。
 library;
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../companion/builtin_games.dart';
 import '../companion/game.dart';
 import '../companion/game_store.dart';
 import 'game_frame.dart';
@@ -50,7 +51,29 @@ class _GamesPageState extends State<GamesPage> {
 
   Future<void> _play(Game game) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => _GamePage(game: game)),
+      MaterialPageRoute<void>(
+        builder: (_) => _GamePage(title: game.title, html: game.html),
+      ),
+    );
+  }
+
+  Future<void> _playBuiltin(BuiltinGame game) async {
+    final String html = await loadBuiltinHtml(game.id);
+    if (!mounted) return;
+    if (html.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('这件作品没打进包里，打不开。')),
+      );
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => _GamePage(
+          title: game.title,
+          html: html,
+          landscapeHint: game.landscapeHint,
+        ),
+      ),
     );
   }
 
@@ -77,27 +100,56 @@ class _GamesPageState extends State<GamesPage> {
       appBar: AppBar(title: const Text('她的作品')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _games.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: <Widget>[
+                const _SectionLabel('内置'),
+                for (final BuiltinGame game in kBuiltinGames)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
+                      key: ValueKey<String>('builtin-${game.id}'),
+                      tileColor: AppPalette.surfaceAlt,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      leading: const Icon(Icons.videogame_asset_outlined),
+                      title: Row(
+                        children: <Widget>[
+                          Flexible(child: Text(game.title)),
+                          const SizedBox(width: 8),
+                          _Badge('自带'),
+                        ],
+                      ),
+                      subtitle: Text(
+                        game.note,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: const Icon(Icons.play_arrow_rounded),
+                      onTap: () => _playBuiltin(game),
+                    ),
+                  ),
+                const SizedBox(height: 6),
+                const _SectionLabel('她做的'),
+                if (_games.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 18),
                     child: Text(
                       '还没有。跟她说「做个游戏，比如接东西那种」，她会先想玩法再写，写好出现在这儿。',
                       textAlign: TextAlign.center,
                       style: AppType.body.copyWith(color: AppPalette.text3),
                     ),
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _games.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (context, i) {
-                    final Game game = _games[i];
-                    return ListTile(
+                for (final Game game in _games)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
                       key: ValueKey<String>('game-${game.id}'),
                       tileColor: AppPalette.surfaceAlt,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                       leading: const Icon(Icons.sports_esports_outlined),
                       title: Text(game.title),
                       subtitle: Text(
@@ -113,24 +165,98 @@ class _GamesPageState extends State<GamesPage> {
                         onPressed: () => _delete(game),
                       ),
                       onTap: () => _play(game),
-                    );
-                  },
-                ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }
 
-class _GamePage extends StatelessWidget {
-  const _GamePage({required this.game});
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
 
-  final Game game;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
+      child: Text(
+        text,
+        style: AppType.caption.copyWith(
+          color: AppPalette.text3,
+          letterSpacing: 1.2,
+        ),
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppPalette.surface,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        text,
+        style: AppType.caption.copyWith(color: AppPalette.text3, fontSize: 10),
+      ),
+    );
+  }
+}
+
+class _GamePage extends StatefulWidget {
+  const _GamePage({
+    required this.title,
+    required this.html,
+    this.landscapeHint = false,
+  });
+
+  final String title;
+  final String html;
+  final bool landscapeHint;
+
+  @override
+  State<_GamePage> createState() => _GamePageState();
+}
+
+class _GamePageState extends State<_GamePage> {
+  /// 手机上竖屏时候给一句提示，别让人对着竖着的射击画面发愣。
+  bool _landscapeTipShown = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!widget.landscapeHint || _landscapeTipShown) return;
+    final MediaQueryData mq = MediaQuery.of(context);
+    if (mq.size.height <= mq.size.width) return;
+    _landscapeTipShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('横过来玩视野更宽。'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF0B1114),
-      appBar: AppBar(title: Text(game.title)),
-      body: SafeArea(child: GameFrame(html: game.html)),
+      appBar: AppBar(title: Text(widget.title)),
+      body: SafeArea(child: GameFrame(html: widget.html)),
     );
   }
 }

@@ -18,6 +18,7 @@ import 'companion/feed_fetch.dart';
 import 'companion/feed_inbox.dart';
 import 'companion/game.dart';
 import 'companion/game_marker.dart';
+import 'companion/builtin_games.dart';
 import 'companion/game_index.dart';
 import 'companion/game_review.dart';
 import 'companion/game_store.dart';
@@ -2941,10 +2942,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     if (name == 'list_games') {
       final List<Game> games = await _gameStore.list();
-      if (games.isEmpty) return '我还没做过作品。';
+      final StringBuffer builtin = StringBuffer();
+      for (final BuiltinGame b in kBuiltinGames) {
+        builtin.write('\n· ${b.title}（id=${b.id}，内置，不是你做的也没法改）');
+      }
+      if (games.isEmpty) return '我还没做过作品。${builtin.isEmpty ? '' : '内置的有：$builtin'}';
       final num? raw = args['limit'] is num ? args['limit'] as num : num.tryParse('${args['limit']}');
       final int limit = (raw ?? 10).toInt().clamp(1, 50);
       final StringBuffer buffer = StringBuffer('我做过的：');
+      if (builtin.isNotEmpty) buffer.write('$builtin');
+      buffer.write('\n我做的：');
       for (final Game game in games.take(limit)) {
         final String note = game.note.trim();
         buffer.write('\n· ${game.title}（id=${game.id}）'
@@ -2955,6 +2962,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (name == 'read_game') {
       final String id = (args['id'] ?? '').toString().trim();
       if (id.isEmpty) return '要给 id。用 list_games 看有哪些。';
+      final BuiltinGame? builtin = builtinGameById(id);
+      if (builtin != null) {
+        final String html = await loadBuiltinHtml(id);
+        if (html.isEmpty) return '那颗内置作品没打进包里，读不到。';
+        return '《${builtin.title}》是 App 自带的（${html.length} 字符），只能读不能改。'
+            '主人说它哪里不好玩，你就做一份自己改过的新的，别假装改了这一份。:\n'
+            '${clipGameHtml(html)}';
+      }
       final List<Game> games = await _gameStore.list();
       Game? target;
       for (final Game game in games) {

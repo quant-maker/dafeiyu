@@ -56,6 +56,10 @@ class _GameFrameState extends State<GameFrame> {
         ..style.border = 'none'
         ..style.width = '100%'
         ..style.height = '100%'
+        // autoplay：进去那一下要出声（游戏自己的音效是 WebAudio 现场合成的）
+        // fullscreen：内置的射击游戏有个全屏键，不给权限点下去没反应
+        ..setAttribute('allow', 'autoplay; fullscreen; gamepad; pointer-lock')
+        ..setAttribute('allowfullscreen', 'true')
         ..setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-popups');
     });
   }

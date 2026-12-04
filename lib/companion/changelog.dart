@@ -8,10 +8,17 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.41.1';
+const String kFeiyuVersion = '0.42.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.42.0',
+    note: '内置了一款真能玩的：荒漠突围（程序生成的第一人称射击，3 分钟清完敌人）。'
+        '入口在「她的作品 → 内置」，手机建议横屏。'
+        '顺手把放进 App 的适配做掉了：禁掉缩放/长按选中/下拉刷新，'
+        'iframe 放开全屏和自动播放，离开页面会自动暂停。',
+  ),
   (
     version: '0.41.1',
     note: '只是修发布：Android 构建撞上 Maven 限流、macOS 部署目标没抬够，'
