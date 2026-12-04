@@ -70,6 +70,35 @@ List<GameIssue> reviewGame(String html) {
     issues.add(const GameIssue('没有逐帧循环（requestAnimationFrame），画面不会动。'));
   }
 
+  // 建议项：外观底线（不拦，但要她知道差在哪）
+  final bool hasFont = RegExp(r'font(-family)?\s*:', caseSensitive: false).hasMatch(text);
+  if (!hasFont) {
+    issues.add(const GameIssue(
+      '没写 font-family，出来就是浏览器默认的衬线字（很业余）。抄一段起稿 CSS。',
+      fatal: false,
+    ));
+  }
+  final bool hasDepth = RegExp(r'linear-gradient|radial-gradient|box-shadow|border-radius|text-shadow',
+          caseSensitive: false)
+      .hasMatch(text);
+  if (!hasDepth) {
+    issues.add(const GameIssue(
+      '全是大色块平涂，没有渐变/阴影/圆角——这叫没有层次。',
+      fatal: false,
+    ));
+  }
+  final RegExp fontSize = RegExp(r'font-size\s*:\s*(\d+(?:\.\d+)?)px');
+  for (final RegExpMatch m in fontSize.allMatches(text)) {
+    final double px = double.tryParse(m.group(1) ?? '') ?? 0;
+    if (px > 0 && px < 12) {
+      issues.add(const GameIssue(
+        '有小于 12px 的字，手机上基本看不清。',
+        fatal: false,
+      ));
+      break;
+    }
+  }
+
   // 建议项：有分数/重开才像游戏
   if (!RegExp(r'(score|分数|得分)').hasMatch(text)) {
     issues.add(const GameIssue('没有分数，玩完不知道玩得怎样。', fatal: false));
@@ -91,7 +120,7 @@ String reviewMessage(List<GameIssue> issues) {
     buffer.write('\n· ${issue.message}');
   }
   if (soft.isNotEmpty) {
-    buffer.write('\n最好补上：');
+    buffer.write('\n最好补上（丑就是这么来的）：');
     for (final GameIssue issue in soft) {
       buffer.write('\n· ${issue.message}');
     }

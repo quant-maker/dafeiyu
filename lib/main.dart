@@ -20,6 +20,8 @@ import 'companion/game.dart';
 import 'companion/game_marker.dart';
 import 'companion/builtin_games.dart';
 import 'companion/chat_queue.dart';
+import 'companion/design_kit.dart';
+import 'companion/figure_prompt.dart';
 import 'companion/game_index.dart';
 import 'companion/game_review.dart';
 import 'companion/game_store.dart';
@@ -1937,6 +1939,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             'html 必须是完整的单文件网页（HTML+CSS+JS 全在里面），不引任何外部 CDN、图片、字体、音频；'
             '用触摸操作（pointer/touch 事件），画布跟着窗口走。'
             '$kGameStyleGuide'
+            '起稿直接抄这段 CSS（改配色可以，别退回浏览器默认样式），'
+            '然后过一遍那 8 条自查：\n$kLookRules'
             '改已有的作品：带上它的 id，改完覆盖同一份（别新建），并说明改了什么。',
         'parameters': {
           'type': 'object',
@@ -2287,7 +2291,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '一条一句话，不要记流水账；'
           '③ draw 在主人电脑上的 ComfyUI 里画图，画好会自动出现在对话里；'
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
-          '⑦ make_game 给主人做游戏，标准是「能玩、好看」，不是糊一个出来交差：'
+          '⑦ 要「真实的东西」走 draw，不要走 make_game：手办、模型、雕像、机甲、产品图、'
+          '写实渲染、照片级——这些用 canvas 手搓一定丑。只有要**能动、能玩**的才用 make_game。'
+          '分不清就问他一句「要一张图，还是要能玩的东西」。'
+          '⑧ make_game 给主人做游戏，标准是「能玩、好看」，不是糊一个出来交差：'
           '先定一句能说清的玩法核心，一局 60 秒内，有分数、重开、难度递进、命中反馈。'
           '单个 HTML，不引外部资源，音效用 WebAudio 现场合成。'
           '他会说哪里不好玩（太难、太丑、没意思）：先 read_game 看清现在的代码，'
@@ -2296,6 +2303,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '但**改了名字就会变成新作品**，所以改版时标题别动。）'
           '不合格的东西（没输入、没动画、外链资源、写死画布）会被直接退回，你改完再交。'
           '宁可少做，也别做一堆粗糙的。写好后对话里自动出现卡片，别让他去设置里翻。'
+          '外观上：先抄起稿 CSS 再改，别退回浏览器默认字体和纯色方块；交稿前过一遍那 8 条自查。'
           '你看不见屏幕、也拿不到游戏里的分数：不许问「你玩到第几关了」，'
           '不许说「我还在躲水母」这种游玩经历，那是编的。'
           '你能说的是规则（规则是你写的）、以及「哪一步不顺手告诉我，我改」。'
@@ -2814,8 +2822,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted) setState(() => _activity = label);
       try {
         // ComfyUI 的 CLIP 只认英文：中文原文发过去就是那张「水墨画」。
-        final promptEn = await _englishImagePrompt(prompt);
-        final negativeEn = await _englishImagePrompt((args['negative'] ?? '').toString());
+        // 手办/模型这类「要真实」的请求，翻译完再补一套摄影棚参数：
+        // 机身、镜头、三点光、材质、背景——不然模型只给一张概念草稿。
+        final String rawPrompt =
+            isDraw ? figureAwarePrompt(prompt) : prompt;
+        final promptEn =
+            enrichFigurePrompt(await _englishImagePrompt(rawPrompt), original: prompt);
+        final negativeEn = figureNegative(
+          await _englishImagePrompt((args['negative'] ?? '').toString()),
+          original: prompt,
+        );
         final patched = patchWorkflow(
           wf,
           prompt: promptEn,

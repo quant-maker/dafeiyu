@@ -21,9 +21,34 @@ function loop(){x.fillStyle='#0b1114';x.fillRect(0,0,c.width,c.height);requestAn
 ''';
 
 void main() {
-  test('合格的能过', () {
+  test('合格的能过（外观建议不算不合格）', () {
     expect(passesReview(kGoodGame), isTrue);
-    expect(reviewGame(kGoodGame), isEmpty);
+    expect(reviewGame(kGoodGame).where((i) => i.fatal), isEmpty);
+  });
+
+  test('丑是有痕迹的：默认字体、纯色平涂、超小字号都会被点出来', () {
+    final plain = '<html><head><style>body{background:#000;color:#fff}</style></head>'
+        '<body><canvas></canvas><script>'
+        'addEventListener("pointerdown",()=>{});'
+        'function l(){requestAnimationFrame(l)}l();</script></body></html>';
+    final issues = reviewGame(plain);
+    final joined = issues.map((i) => i.message).join('|');
+    expect(joined, contains('font-family'));
+    expect(joined, contains('平涂'));
+    expect(issues.every((i) => !i.fatal), isTrue, reason: '只是建议，不该拦住能玩的游戏');
+  });
+
+  test('抄了起稿样式的就没什么可挑', () {
+    const styled = '<html><head><style>'
+        'body{background:radial-gradient(#16222a,#0b1114);color:#e8f1ee;'
+        'font:15px/1.5 system-ui,sans-serif}'
+        '.card{border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.35)}'
+        '</style></head><body><canvas></canvas><div class="card">分数 0</div><button>重开</button>'
+        '<script>addEventListener("pointerdown",()=>{});'
+        'function l(){requestAnimationFrame(l)}l();</script></body></html>';
+    final issues = reviewGame(styled);
+    expect(issues.map((i) => i.message).join('|'), isNot(contains('font-family')));
+    expect(issues.map((i) => i.message).join('|'), isNot(contains('平涂')));
   });
 
   test('外链资源直接打回（离线就废）', () {

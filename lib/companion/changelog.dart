@@ -8,10 +8,17 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.43.0';
+const String kFeiyuVersion = '0.44.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.44.0',
+    note: '视效这一块补了三样：①手办/模型这种「要真实」的活儿改走画画（ComfyUI），'
+        '并且自动补上摄影棚参数（85mm、三点光、PVC 材质、纯净背景）；'
+        '②做游戏时直接给一段起稿 CSS，别再从浏览器默认样式开始；'
+        '③交稿前 8 条自查，丑的地方（默认字体、纯色平涂、12px 以下的字）会被点出来。',
+  ),
   (
     version: '0.43.0',
     note: '她忙的时候不再堵住你的嘴：想说什么直接打、直接发，话会排队，'
