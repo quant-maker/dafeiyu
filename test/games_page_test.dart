@@ -22,7 +22,7 @@ void main() {
   testWidgets('没有作品时说清怎么让她做，而不是一个空白页', (tester) async {
     await tester.pumpWidget(_app(GamesPage(store: _FakeStore(const <Game>[]))));
     await tester.pumpAndSettle();
-    expect(find.textContaining('给我做个小游戏'), findsOneWidget);
+    expect(find.textContaining('做个游戏'), findsOneWidget);
   });
 
   testWidgets('有作品就列出来，标题和说明都在', (tester) async {

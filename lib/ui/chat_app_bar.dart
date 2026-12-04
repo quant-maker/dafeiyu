@@ -38,7 +38,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onFootprints;
   final VoidCallback onComfy;
 
-  /// 她做的小玩意（小游戏）。没做过也不影响：点进去是「还没有」。
+  /// 她的作品（小游戏）。没做过也不影响：点进去是「还没有」。
   final VoidCallback? onGames;
 
   /// 指挥台（电脑上的 DSH）。没配工具箱地址时为 null，按钮直接不出现。
@@ -156,7 +156,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 const SizedBox(width: 4),
                 _ActionIcon(
                   icon: Icons.sports_esports_outlined,
-                  tooltip: '她做的小玩意',
+                  tooltip: '她的作品',
                   onPressed: onGames!,
                 ),
               ],
@@ -336,7 +336,7 @@ class _MoreMenu extends StatelessWidget {
         if (onGames != null)
           PopupMenuItem<String>(
             value: 'games',
-            child: _MenuRow(icon: Icons.sports_esports_outlined, label: '她做的小玩意'),
+            child: _MenuRow(icon: Icons.sports_esports_outlined, label: '她的作品'),
           ),
         if (onConsole != null)
           PopupMenuItem<String>(

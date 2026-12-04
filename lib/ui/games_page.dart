@@ -74,7 +74,7 @@ class _GamesPageState extends State<GamesPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('她做的小玩意')),
+      appBar: AppBar(title: const Text('她的作品')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _games.isEmpty
@@ -82,7 +82,7 @@ class _GamesPageState extends State<GamesPage> {
                   child: Padding(
                     padding: const EdgeInsets.all(28),
                     child: Text(
-                      '还没有。跟她说「给我做个小游戏，比如打地鼠」，她写好就出现在这儿。',
+                      '还没有。跟她说「做个游戏，比如接东西那种」，她会先想玩法再写，写好出现在这儿。',
                       textAlign: TextAlign.center,
                       style: AppType.body.copyWith(color: AppPalette.text3),
                     ),

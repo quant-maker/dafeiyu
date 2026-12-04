@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.39.0';
+const String kFeiyuVersion = '0.40.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.40.0',
+    note: '「小玩意」改成「她的作品」，并且立了规矩：不过关的做不出来。'
+        '没输入、没动画、写死尺寸、引外链的会被当场退回让她改；'
+        '还要有分数、重开、命中反馈。你嫌哪个不好玩，说一句，她改的是同一份。',
+  ),
   (
     version: '0.39.0',
     note: '手机上不再挤了：右上角六个键收进一个「更多」，输入框前只剩一个「＋」'

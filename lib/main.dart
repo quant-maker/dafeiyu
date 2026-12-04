@@ -18,6 +18,7 @@ import 'companion/feed_fetch.dart';
 import 'companion/feed_inbox.dart';
 import 'companion/game.dart';
 import 'companion/game_marker.dart';
+import 'companion/game_review.dart';
 import 'companion/game_store.dart';
 import 'companion/heartbeat.dart';
 import 'companion/sanitize.dart';
@@ -1868,17 +1869,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       'type': 'function',
       'function': {
         'name': 'make_game',
-        'description': '给主人做一个小游戏 / 小页面，写完他会收到「她做的小玩意」里，点开就能玩。'
-            'html 必须是**一个完整的单文件网页**（HTML+CSS+JS 全在里面），'
-            '不引任何外部 CDN、图片、字体（他可能离线玩）；用触摸操作，别用键盘；'
-            '画布尺寸跟着窗口走，别写死 960x540。'
-            '玩法要简单能上手，能玩上几分钟。代码别加解释性注释和说明文字。',
+        'description': '给主人做一个小游戏，写完在对话里出现卡片，点开就能玩。'
+            '**不要随手糊一个**：先想清楚一句话能说清的玩法核心（「接东西」「躲」「点破」），'
+            '一局 60 秒以内、有分数、有重开、有难度递进。'
+            'html 必须是完整的单文件网页（HTML+CSS+JS 全在里面），不引任何外部 CDN、图片、字体、音频；'
+            '用触摸操作（pointer/touch 事件），画布跟着窗口走。'
+            '$kGameStyleGuide'
+            '改已有的作品：带上它的 id，改完覆盖同一份（别新建），并说明改了什么。',
         'parameters': {
           'type': 'object',
           'properties': {
             'title': {'type': 'string', 'description': '作品名，例如「接住小鱼」'},
             'html': {'type': 'string', 'description': '完整的单文件 HTML'},
             'note': {'type': 'string', 'description': '一句话说明怎么玩'},
+            'id': {'type': 'string', 'description': '要改的那份作品的 id；新建就别填'},
           },
           'required': ['title', 'html'],
         },
@@ -2220,9 +2224,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '一条一句话，不要记流水账；'
           '③ draw 在主人电脑上的 ComfyUI 里画图，画好会自动出现在对话里；'
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
-          '⑦ make_game 给主人做小游戏：单个 HTML 文件，不引外部 CDN 和图片，触摸操作，'
-          '画布跟着窗口走。他说「做个XX」就写。写好后对话里会自动出现一张卡片，'
-          '他点那张卡片就能玩——所以别让他去设置里翻，也别猜入口在哪。'
+          '⑦ make_game 给主人做游戏，标准是「能玩、好看」，不是糊一个出来交差：'
+          '先定一句能说清的玩法核心，一局 60 秒内，有分数、重开、难度递进、命中反馈。'
+          '单个 HTML，不引外部资源，音效用 WebAudio 现场合成。'
+          '他会说哪里不好玩——那就带 id 改同一份，别每次新建。'
+          '不合格的东西（没输入、没动画、外链资源、写死画布）会被直接退回，你改完再交。'
+          '宁可少做，也别做一堆粗糙的。写好后对话里自动出现卡片，别让他去设置里翻。'
           '你看不见屏幕、也拿不到游戏里的分数：不许问「你玩到第几关了」，'
           '不许说「我还在躲水母」这种游玩经历，那是编的。'
           '你能说的是规则（规则是你写的）、以及「哪一步不顺手告诉我，我改」。'
@@ -2892,10 +2899,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final String title = (args['title'] ?? '').toString().trim();
       final String html = extractHtml((args['html'] ?? '').toString());
       if (title.isEmpty || html.trim().isEmpty) return '标题或代码是空的，没存。';
+      // 先过关再存：粗糙的东西不该出现在他面前。
+      final List<GameIssue> issues = reviewGame(html);
+      final String verdict = reviewMessage(issues);
+      if (verdict.isNotEmpty) {
+        debugPrint('[feiyu] game review rejected: ${issues.length} issue(s)');
+        return verdict;
+      }
       final Game? game = await _gameStore.save(
         title: title,
         html: html,
         note: (args['note'] ?? '').toString(),
+        id: (args['id'] ?? '').toString().trim().isEmpty
+            ? null
+            : (args['id'] ?? '').toString().trim(),
       );
       if (game == null) return '没存成（内容为空或写盘失败）。';
       // 卡片直接落在对话里：她自己说不清入口在哪，主人也不用去设置里翻。
@@ -2905,7 +2922,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _scrollToEnd();
       }
       _openGamesHint();
-      return '做好了：「${game.title}」。上面那条卡片点开就能玩，别在设置里翻。';
+      return '做好了：「${game.title}」。上面那条卡片点开就能玩。'
+          '他玩过会说哪里别扭，那时候带上 id 改同一份。';
     }
     if (name == 'schedule_create') {
       final String text = (args['prompt'] ?? '').toString().trim();
@@ -6433,7 +6451,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   _SettingsTile(
                     key: const ValueKey('settings-open-games'),
                     icon: Icons.sports_esports_outlined,
-                    title: '她做的小玩意',
+                    title: '她的作品',
                     subtitle: '让她写个小游戏，写好点开就能玩',
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(builder: (_) => const GamesPage()),

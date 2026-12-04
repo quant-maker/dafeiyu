@@ -55,7 +55,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('她的足迹'), findsOneWidget);
-    expect(find.text('她做的小玩意'), findsOneWidget);
+    expect(find.text('她的作品'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
     expect(find.text('新会话'), findsOneWidget);
   });
