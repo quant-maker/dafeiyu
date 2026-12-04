@@ -75,6 +75,7 @@ import 'ui/call_banner.dart';
 import 'ui/chat_app_bar.dart';
 import 'ui/composer.dart';
 import 'ui/game_capture.dart';
+import 'ui/game_shot_hidden.dart';
 import 'ui/empty_state.dart';
 import 'ui/games_page.dart';
 import 'ui/layout.dart';
@@ -3189,8 +3190,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         html = inlineThree(html, await loadThreeSource());
       }
       if (!mounted) return '界面已经关了，没法开页面截图。';
-      final NavigatorState nav = Navigator.of(context);
-      final Uint8List? shot = await captureGameHtml(nav, html);
+      // 先试后台截图：web 上 iframe 压在界面下面，界面一动不动。
+      // 后台拿回来可能是张纯色图（浏览器降优先级，WebGL 没画），
+      // 那种图不能给她看——她会认真评价一张黑屏。
+      Uint8List? shot = await captureHidden(html);
+      if (shot != null && await looksBlank(shot)) shot = null;
+      if (shot == null && mounted) {
+        // 安卓的 WebView 必须挂在窗口上，只能开一个盖住画面的临时页。
+        final NavigatorState nav = Navigator.of(context);
+        shot = await captureGameHtml(nav, html);
+      }
       if (mounted) setState(() => _activity = '');
       if (shot == null) {
         return '没截到画面：这个页面里没有 canvas（比如纯 DOM 的游戏），截不了。'

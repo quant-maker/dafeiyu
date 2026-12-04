@@ -14,9 +14,14 @@ import 'game_frame.dart';
 /// 打开作品、等渲染、截图、关掉。失败返回 null（前端没有 canvas 也会 null）。
 Future<Uint8List?> captureGameHtml(NavigatorState nav, String html) {
   return nav.push<Uint8List?>(
-    MaterialPageRoute<Uint8List?>(
-      fullscreenDialog: true,
-      builder: (_) => _CapturePage(html: html),
+    // 不要过渡动画：这一页存在的意义只是让 WebView 挂在窗口上，
+    // 动画反而让它更显眼。
+    PageRouteBuilder<Uint8List?>(
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (BuildContext context, Animation<double> a,
+              Animation<double> b) =>
+          _CapturePage(html: html),
     ),
   );
 }
@@ -62,7 +67,20 @@ class _CapturePageState extends State<_CapturePage> {
       backgroundColor: const Color(0xFF0B1114),
       body: Stack(
         children: <Widget>[
+          // WebView 得挂在这儿才有画面；上面立刻盖一层不透明底，
+          // 所以你看不到作品内容，只看到下面那个提示条。
           Positioned.fill(child: GameFrame(html: widget.html)),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[Color(0xFF101A20), Color(0xFF080D10)],
+                ),
+              ),
+            ),
+          ),
           Positioned(
             left: 0,
             right: 0,

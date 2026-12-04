@@ -75,6 +75,45 @@ void _text(ui.Canvas canvas, String s, double x, double y) {
   canvas.drawParagraph(p, ui.Offset(x, y));
 }
 
+/// 这张截图是不是「什么都没有」。
+///
+/// 后台渲染失败时浏览器不会报错，只会交回一张纯色图（通常是黑的）。
+/// 那种图送给她看，她会认真地对着黑屏评价「整体比例不错」——比报错更糟。
+/// 所以按像素判断：超过 97% 的像素落在最亮的那一档，就当空图。
+Future<bool> looksBlank(Uint8List bytes) async {
+  final ui.Image? img = await _decode(bytes);
+  if (img == null) return true;
+  final ByteData? raw =
+      await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+  img.dispose();
+  if (raw == null) return true;
+
+  final Uint8List px = raw.buffer.asUint8List();
+  const int step = 4 * 37; // 抽样，不必每个像素都看
+  int total = 0;
+  int same = 0;
+  int refR = -1;
+  int refG = -1;
+  int refB = -1;
+  for (int i = 0; i + 3 < px.length; i += step) {
+    final int r = px[i];
+    final int g = px[i + 1];
+    final int b = px[i + 2];
+    if (refR < 0) {
+      refR = r;
+      refG = g;
+      refB = b;
+      total = 1;
+      same = 1;
+      continue;
+    }
+    total++;
+    if ((r - refR).abs() + (g - refG).abs() + (b - refB).abs() <= 12) same++;
+  }
+  if (total < 16) return true;
+  return same * 100 >= total * 97;
+}
+
 Future<ui.Image?> _decode(Uint8List bytes) async {
   try {
     final ui.Codec codec = await ui.instantiateImageCodec(bytes);

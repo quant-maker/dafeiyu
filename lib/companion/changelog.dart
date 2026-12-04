@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.47.0';
+const String kFeiyuVersion = '0.48.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.48.0',
+    note: '她看自己的作品不再闪到作品页：网页版先试后台渲染（iframe 压在界面下面，'
+        '你什么都看不到）；后台拿不到图时，才退回到那个临时页——而且那页现在'
+        '用不透明底盖住作品、去掉过渡动画，你只会看到一条「她在看…」的提示。',
+  ),
   (
     version: '0.47.0',
     note: '参考图不一定来自网上：你发的照片、她自己画的那张、网上抓的，都算。'
