@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:feiyu/companion/ref_image.dart';
+import 'package:feiyu/companion/ref_pick.dart';
 import 'package:feiyu/companion/shot_bridge.dart';
 import 'package:feiyu/companion/shot_compare.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,6 +66,22 @@ void main() {
     test('有一边解不开就返回 null，不拿半张图骗人', () async {
       final Uint8List a = await _png(100, 100, const Colorish(0xFF112233));
       expect(await composeSideBySide(a, Uint8List.fromList(<int>[1, 2, 3])), isNull);
+    });
+  });
+
+  group('对话里的图就是参考图', () {
+    bool usable(String s) => s.length >= 8 && s != 'broken';
+
+    test('取最新一张能用的', () {
+      expect(newestUsableImage(<String?>[null, 'aaaaaaaa', 'bbbbbbbb'], usable), 'bbbbbbbb');
+    });
+
+    test('跳过坏图、空串和 null', () {
+      expect(newestUsableImage(<String?>['aaaaaaaa', 'broken', '', null], usable), 'aaaaaaaa');
+    });
+
+    test('一张都没有就 null', () {
+      expect(newestUsableImage(<String?>[null, ''], usable), isNull);
     });
   });
 

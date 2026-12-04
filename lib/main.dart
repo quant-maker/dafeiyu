@@ -24,6 +24,7 @@ import 'companion/design_kit.dart';
 import 'companion/figure_prompt.dart';
 import 'companion/three_toy.dart';
 import 'companion/ref_image.dart';
+import 'companion/ref_pick.dart';
 import 'companion/shot_compare.dart';
 import 'companion/game_index.dart';
 import 'companion/game_review.dart';
@@ -913,6 +914,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Uint8List? _referenceShot;
   String _referenceFrom = '';
 
+  /// 由 App 自己推进对话的图（对比图/截图）。这些不能当成「参考图」，
+  /// 否则她下一轮会把「左参考右自己的半成品」当成新样本，越改越偏。
+  final Set<String> _autoVisuals = <String>{};
+
   /// 这一轮结束后要送到她眼前的图（参考图或对比图）＋一句说明。
   Uint8List? _pendingVisual;
   String _pendingVisualCaption = '';
@@ -930,7 +935,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final String caption = _pendingVisualCaption;
     _pendingVisual = null;
     _pendingVisualCaption = '';
-    _pendingImage = base64Encode(vis);
+    final String b64 = base64Encode(vis);
+    _autoVisuals.add(b64);
+    _pendingImage = b64;
     unawaited(_send(caption));
     return true;
   }
@@ -1936,16 +1943,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       'type': 'function',
       'function': {
         'name': 'find_reference',
-        'description': '去网上抓一张参考图放到自己眼前（后面可以对着改）。'
-            '给一个网页地址（会从 og:image 里挑主图）或图片直链。'
-            '抓完这张图会出现在下一条消息里，你就能看见它。'
-            '主人说「做一个像 X 的东西」「越像越好」时先做这一步。',
+        'description': '把一张参考图拿到手上，下一条消息你会看见它。'
+            '三种来源都行：给 url＝从网上抓（网页会挑 og:image）；'
+            '不给 url＝用对话里最近那张图（主人发的、或你自己画的那张）。'
+            '主人说「做个像 X 的东西」「把这张图做成手办」时先做这一步。',
         'parameters': {
           'type': 'object',
           'properties': {
-            'url': {'type': 'string', 'description': '网页地址或图片直链'},
+            'url': {
+              'type': 'string',
+              'description': '网页地址或图片直链；留空＝用对话里最近那张图',
+            },
           },
-          'required': ['url'],
+          'required': <String>[],
         },
       },
     },
@@ -2357,7 +2367,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '③ draw 在主人电脑上的 ComfyUI 里画图，画好会自动出现在对话里；'
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
           '⑦ 做东西/做游戏/做手办，按这个顺序走，别一口气糊完就交：\n'
-          '   ① 先 find_reference 找一张参考图（主人给了图就直接用），看清比例再动手；\n'
+          '   ① 先 find_reference 拿参考图，看清比例再动手。三种来源都算：'
+          '主人发的照片、你自己画的那张（对话里就有）、网上抓的。'
+          '对话里已经有图时，find_reference 不用带 url，它会把最近那张拿给你。\n'
           '   ② 写第一版（先搭骨架比例，细节后加）；\n'
           '   ③ look 一眼：有参考图会自动拼成左右对比图；\n'
           '   ④ 只看三处最不像的，带数字说出来，然后改同一份；\n'
@@ -3112,7 +3124,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     if (name == 'find_reference') {
       final String url = (args['url'] ?? '').toString().trim();
-      if (url.isEmpty) return '要给一个地址：网页或图片直链都行。';
+      if (url.isEmpty) {
+        // 主人发的图、她自己画的图都算「手上有的图」，不必去网上找。
+        final String? inChat = _lastChatImage();
+        if (inChat == null) {
+          return '对话里还没有图。要么给个网址，要么让主人发一张。';
+        }
+        final Uint8List bytes = base64Decode(inChat);
+        _referenceShot = bytes;
+        _referenceFrom = '对话里的图';
+        _stageVisual(
+          bytes,
+          '〔参考〕这是对话里那张图，就照它做。\n'
+          '先看清比例和结构：整体高宽比、头身比、有几个明显部件、主色是哪两种。'
+          '然后说你打算怎么搭骨架（带数字），第一刀先搭哪里。',
+        );
+        return '手上那张图已经拿出来了，下一步送到你眼前。看到再开口。';
+      }
       if (mounted) setState(() => _activity = '正在取参考图…');
       Uint8List? img = await downloadImage(url);
       String from = url;
@@ -3146,6 +3174,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       Game target = games.first;
       for (final Game g in games) {
         if (g.id == wantId) target = g;
+      }
+      if (_referenceShot == null) {
+        final String? inChat = _lastChatImage();
+        if (inChat != null) {
+          _referenceShot = base64Decode(inChat);
+          if (_referenceFrom.isEmpty) _referenceFrom = '对话里的图';
+        }
       }
       if (!mounted) return '界面已经关了，没法开页面截图。';
       if (mounted) setState(() => _activity = '正在渲染她的作品…');
@@ -3743,6 +3778,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     throw Exception(fetchFailure(attempts));
   }
+
+  /// 对话里最新一张能用的图（主人发的 / 她自己画的）。
+  String? _lastChatImage() => newestUsableImage(
+        _messages.map((Message m) => m.imageBase64),
+        (String b64) => isUsableImageBase64(b64) && !_autoVisuals.contains(b64),
+      );
 
   /// 抓原始 HTML（用来找 og:image）。正文清洗不能用在找图这一步。
   Future<String> _fetchRawPage(String url) async {

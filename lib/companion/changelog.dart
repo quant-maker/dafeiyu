@@ -8,10 +8,17 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.46.0';
+const String kFeiyuVersion = '0.47.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.47.0',
+    note: '参考图不一定来自网上：你发的照片、她自己画的那张、网上抓的，都算。'
+        '对话里已经有图时，find_reference 不用带网址，它会把最近那张拿给你；'
+        'look 没有参考图时也会自动用对话里的图来拼对比图。'
+        'App 自己推给她的对比图不算参考，免得她拿半成品当样本越改越偏。',
+  ),
   (
     version: '0.46.0',
     note: '她能睁眼了：做东西之前先 find_reference 去网上找一张参考图，做完 look 一眼'
