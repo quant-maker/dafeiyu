@@ -70,6 +70,26 @@ List<GameIssue> reviewGame(String html) {
     issues.add(const GameIssue('没有逐帧循环（requestAnimationFrame），画面不会动。'));
   }
 
+  // three.js 作品：占位符没写，脚本根本不会加载，画面上就什么都没有。
+  final bool usesThree = RegExp(r'\bTHREE\s*\.').hasMatch(text);
+  if (usesThree && !text.contains('<!--FEIYU_THREE-->')) {
+    issues.add(const GameIssue(
+      '用了 THREE 但没写占位符 <!--FEIYU_THREE-->，three.js 不会被内联进来，打开就是黑屏。',
+    ));
+  }
+  if (usesThree && !RegExp(r'shadowMap|castShadow').hasMatch(text)) {
+    issues.add(const GameIssue(
+      'three.js 没开阴影，东西会像贴纸浮在空中。开 shadowMap 并给主光 castShadow。',
+      fatal: false,
+    ));
+  }
+  if (usesThree && !RegExp(r'environment|PMREMGenerator|envMap').hasMatch(text)) {
+    issues.add(const GameIssue(
+      '没有环境反射，材质会死板。抄模板里那段 studioEnv()。',
+      fatal: false,
+    ));
+  }
+
   // 建议项：外观底线（不拦，但要她知道差在哪）
   final bool hasFont = RegExp(r'font(-family)?\s*:', caseSensitive: false).hasMatch(text);
   if (!hasFont) {

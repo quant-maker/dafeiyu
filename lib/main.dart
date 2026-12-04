@@ -22,6 +22,7 @@ import 'companion/builtin_games.dart';
 import 'companion/chat_queue.dart';
 import 'companion/design_kit.dart';
 import 'companion/figure_prompt.dart';
+import 'companion/three_toy.dart';
 import 'companion/game_index.dart';
 import 'companion/game_review.dart';
 import 'companion/game_store.dart';
@@ -1941,7 +1942,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             '$kGameStyleGuide'
             '起稿直接抄这段 CSS（改配色可以，别退回浏览器默认样式），'
             '然后过一遍那 8 条自查：\n$kLookRules'
-            '改已有的作品：带上它的 id，改完覆盖同一份（别新建），并说明改了什么。',
+            '改已有的作品：带上它的 id，改完覆盖同一份（别新建），并说明改了什么。'
+            '\n\n做 3D 手办/潮玩时，直接以这个模板为底改（脚本占位符别漏）：\n'
+            '$kThreeToyTemplate',
         'parameters': {
           'type': 'object',
           'properties': {
@@ -2291,9 +2294,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '一条一句话，不要记流水账；'
           '③ draw 在主人电脑上的 ComfyUI 里画图，画好会自动出现在对话里；'
           '④ remove_bg 去掉对话里最近一张图的背景；⑤ edit_image 按描述修改那张图；'
-          '⑦ 要「真实的东西」走 draw，不要走 make_game：手办、模型、雕像、机甲、产品图、'
-          '写实渲染、照片级——这些用 canvas 手搓一定丑。只有要**能动、能玩**的才用 make_game。'
-          '分不清就问他一句「要一张图，还是要能玩的东西」。'
+          '⑦ 手办、模型、机甲、摆件、潮玩 → 用 make_game 做 **three.js 3D**，'
+          '走潮玩路线（比例夸张、色块干净、磨砂/亚克力/金属漆质感），不是画一张静态图。'
+          '写法：以模板为底（转台、三点光、环境反射、软阴影、拖拽旋转缩放都齐了），'
+          '把 THREE. 用的脚本位置写成占位符 <!--FEIYU_THREE-->，渲染时会自动内联 three.js。'
+          '**不要引 CDN 或模型文件**（他手机离线也要能看，电脑也没显卡）。'
+          '要做「照片级静态图」才用 draw，而且要先确认他那台机器跑得动显卡。'
           '⑧ make_game 给主人做游戏，标准是「能玩、好看」，不是糊一个出来交差：'
           '先定一句能说清的玩法核心，一局 60 秒内，有分数、重开、难度递进、命中反馈。'
           '单个 HTML，不引外部资源，音效用 WebAudio 现场合成。'

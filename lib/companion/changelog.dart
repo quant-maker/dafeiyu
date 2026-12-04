@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.44.0';
+const String kFeiyuVersion = '0.45.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.45.0',
+    note: '手办改成真 3D：内置 three.js，做出来的是能上手转的手办展示台'
+        '（转台、三点光、环境反射、软阴影、拖拽缩放），不用显卡、不联网。'
+        '潮玩路线——磨砂搪胶、亮面亚克力、金属漆、透明件四种材质都配好了。',
+  ),
   (
     version: '0.44.0',
     note: '视效这一块补了三样：①手办/模型这种「要真实」的活儿改走画画（ComfyUI），'

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../companion/builtin_games.dart';
 import '../companion/game.dart';
 import '../companion/game_store.dart';
+import '../companion/three_toy.dart';
 import 'game_frame.dart';
 import 'tokens.dart';
 
@@ -239,6 +240,25 @@ class _GamePageState extends State<_GamePage> {
   /// 手机上竖屏时候给一句提示，别让人对着竖着的射击画面发愣。
   bool _landscapeTipShown = false;
 
+  /// 真正丢给渲染器的 HTML：用了 three.js 的，先把 600KB 脚本内联进来。
+  String? _html;
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
+
+  Future<void> _prepare() async {
+    String html = widget.html;
+    if (html.contains(kThreeMarker)) {
+      final String source = await loadThreeSource();
+      html = inlineThree(html, source);
+    }
+    if (!mounted) return;
+    setState(() => _html = html);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -262,7 +282,11 @@ class _GamePageState extends State<_GamePage> {
     return Scaffold(
       backgroundColor: const Color(0xFF0B1114),
       appBar: AppBar(title: Text(widget.title)),
-      body: SafeArea(child: GameFrame(html: widget.html)),
+      body: SafeArea(
+        child: _html == null
+            ? const Center(child: CircularProgressIndicator())
+            : GameFrame(html: _html!),
+      ),
     );
   }
 }

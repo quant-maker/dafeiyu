@@ -109,6 +109,7 @@ flutter:
 
   assets:
     - assets/games/
+    - assets/vendor/
     - assets/scene/
     - assets/avatar/
     - assets/icons/
