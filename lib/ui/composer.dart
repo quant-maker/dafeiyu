@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'surfaces.dart';
@@ -24,6 +25,10 @@ class Composer extends StatelessWidget {
     this.inCall = false,
     this.onCall,
     this.onHangup,
+    this.talkMode = false,
+    this.onTalkStart,
+    this.onTalkEnd,
+    this.talkActive = false,
   });
 
   final TextEditingController controller;
@@ -44,6 +49,15 @@ class Composer extends StatelessWidget {
   final bool inCall;
   final VoidCallback? onCall;
   final VoidCallback? onHangup;
+
+  /// 微信式按住说话：长按麦克风开始录，松开发送，往上滑取消。
+  /// 浏览器上用普通的点一下开始/再点一下结束更顺手，所以默认关闭。
+  final bool talkMode;
+  final VoidCallback? onTalkStart;
+
+  /// [cancelled] 为 true 表示手指滑出取消区，这条不该发出去。
+  final ValueChanged<bool>? onTalkEnd;
+  final bool talkActive;
 
   @override
   Widget build(BuildContext context) {
@@ -133,7 +147,13 @@ class Composer extends StatelessWidget {
                       return Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          if (!busy)
+                          if (!busy && talkMode)
+                            _TalkButton(
+                              active: talkActive,
+                              onStart: onTalkStart,
+                              onEnd: onTalkEnd,
+                            )
+                          else if (!busy)
                             GhostIconButton(
                               icon: listening
                                   ? Icons.stop_circle_outlined
@@ -161,6 +181,100 @@ class Composer extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 微信式「按住说话」按钮：长按开始录，松开发送，往上滑（或往左滑）取消。
+class _TalkButton extends StatefulWidget {
+  const _TalkButton({required this.active, this.onStart, this.onEnd});
+
+  final bool active;
+  final VoidCallback? onStart;
+  final ValueChanged<bool>? onEnd;
+
+  @override
+  State<_TalkButton> createState() => _TalkButtonState();
+}
+
+class _TalkButtonState extends State<_TalkButton> {
+  bool _pressing = false;
+  bool _cancelArmed = false;
+
+  /// 滑出这么远才算取消——太灵敏会误伤，太钝又滑不动。
+  static const double _cancelDy = -56;
+  static const double _cancelDx = -72;
+
+  void _start(LongPressStartDetails _) {
+    if (widget.onStart == null) return;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _pressing = true;
+      _cancelArmed = false;
+    });
+    widget.onStart!.call();
+  }
+
+  void _move(LongPressMoveUpdateDetails d) {
+    final double dy = d.offsetFromOrigin.dy;
+    final double dx = d.offsetFromOrigin.dx;
+    final bool armed = dy < _cancelDy || dx < _cancelDx;
+    if (armed != _cancelArmed) {
+      HapticFeedback.selectionClick();
+      setState(() => _cancelArmed = armed);
+    }
+  }
+
+  void _finish({required bool forcedCancel}) {
+    if (!_pressing) return;
+    final bool cancelled = forcedCancel || _cancelArmed;
+    setState(() {
+      _pressing = false;
+      _cancelArmed = false;
+    });
+    widget.onEnd?.call(cancelled);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool recording = widget.active || _pressing;
+    final Color bg = _cancelArmed
+        ? AppPalette.danger
+        : recording
+            ? AppPalette.primary
+            : Colors.transparent;
+    final Color fg = _cancelArmed || recording ? Colors.white : AppPalette.text2;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPressStart: _start,
+      onLongPressMoveUpdate: _move,
+      onLongPressEnd: (_) => _finish(forcedCancel: false),
+      onLongPressCancel: () => _finish(forcedCancel: true),
+      child: Tooltip(
+        message: recording ? (_cancelArmed ? '松手取消' : '松手发送') : '按住说话',
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: bg,
+            border: Border.all(
+              color: recording ? Colors.transparent : AppPalette.lineStrong.withValues(alpha: .18),
+            ),
+          ),
+          child: Icon(
+            _cancelArmed
+                ? Icons.close_rounded
+                : recording
+                    ? Icons.graphic_eq_rounded
+                    : Icons.mic_none,
+            size: 21,
+            color: fg,
           ),
         ),
       ),

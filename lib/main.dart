@@ -945,6 +945,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return true;
   }
   bool _listening = false;
+
+  /// 通话走本机离线识别（云端不可用时的兜底，改成按住说话）。
+  bool _callLocal = false;
   bool _waitingFirstToken = false;
 
   /// 多选转发：长按任意一条进来，勾几条，一次复制成一段文本贴给别人。
@@ -1356,31 +1359,61 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _finishRecording();
       return;
     }
+    await _startClip();
+  }
+
+  /// 微信式按住说话：手指按下开始录，松手交给 [_finishRecording]。
+  Future<void> _talkStart() async {
+    if (_recording) return;
+    await _startClip(hold: true);
+  }
+
+  /// 松手。[cancelled] 为 true 表示手指滑进了取消区，这条直接丢掉。
+  Future<void> _talkEnd(bool cancelled) async {
+    if (!_recording) return;
+    if (!cancelled) {
+      await _finishRecording();
+      return;
+    }
+    try {
+      await _recorder.stop();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _recording = false;
+      _listening = false;
+      _recordPath = null;
+      _voiceHint = '';
+      _error = null;
+    });
+  }
+
+  /// 开一段录音（点按和按住说话共用）。返回 true 表示真的在录了。
+  Future<bool> _startClip({bool hold = false}) async {
     final s = _settings;
-    if (s == null) return;
-    final bool localAsr = s.asrPreset == 'local';
+    if (s == null) return false;
+    final bool localAsr = s.asrPreset == 'local' || _callLocal;
     if (!localAsr && s.apiKey.isEmpty) {
       setState(() => _error = '语音需要先在设置里填 API Key（或把语音识别换成「本机离线」，不用 Key）');
-      return;
+      return false;
     }
     if (localAsr) {
       final engine = await LocalAsrImpl.create(kind: s.asrLocalModel);
       if (!await engine.ready) {
         await _promptModelDownload();
-        return;
+        return false;
       }
     }
     try {
       if (!await _recorder.hasPermission()) {
-        if (!mounted) return;
+        if (!mounted) return false;
         setState(() => _error = '没有麦克风权限');
-        return;
+        return false;
       }
       final dir = await getTemporaryDirectory();
-      final local = s.asrPreset == 'local';
-      final ext = local ? 'wav' : 'm4a';
+      final ext = localAsr ? 'wav' : 'm4a';
       final path = '${dir.path}/feiyu_${DateTime.now().millisecondsSinceEpoch}.$ext';
-      final config = local
+      final config = localAsr
           ? const RecordConfig(
               encoder: AudioEncoder.wav,
               sampleRate: 16000,
@@ -1388,21 +1421,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             )
           : const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000);
       await _recorder.start(config, path: path);
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _recording = true;
         _listening = true;
         _recordPath = path;
-        _voiceHint = '正在录音…再点一次结束';
+        _voiceHint = hold || _inCall ? '松开发送，上滑取消' : '正在录音…再点一次结束';
         _error = null;
       });
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _recording = false;
         _listening = false;
         _error = '录音启动失败：$e';
       });
+      return false;
     }
   }
 
@@ -1414,6 +1449,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _callPhase = CallPhase.off;
       _callErrorText = '';
       _error = null;
+      _callLocal = false;
     });
     try {
       final ok = await _speech.initialize(
@@ -1422,12 +1458,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       );
       if (!mounted) return;
       if (!ok) {
-        setState(() {
-          _callPhase = CallPhase.error;
-          _callErrorText = kIsWeb
-              ? '浏览器不支持语音识别（试试 Chrome）'
-              : '没有可用的语音识别（检查系统语音服务）';
-        });
+        await _enterCallLocal();
         return;
       }
       _speechReady = true;
@@ -1438,14 +1469,41 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       });
       await _startListening();
     } catch (e) {
-      if (!mounted) return;
+      await _enterCallLocal();
+    }
+  }
+
+  /// 云端识别不可用时（国产 Android 没有 Google 语音服务是常态）退到
+  /// 本机离线识别：通话照旧，只是改成按住麦克风说话，松手发送。
+  Future<void> _enterCallLocal() async {
+    if (!mounted) return;
+    if (kIsWeb) {
       setState(() {
         _callPhase = CallPhase.error;
-        _callErrorText = kIsWeb
-            ? '浏览器不支持语音识别（试试 Chrome）'
-            : '通话出错了，点挂断重来';
+        _callErrorText = '浏览器不支持语音识别（试试 Chrome）';
       });
+      return;
     }
+    final s = _settings;
+    if (s == null) return;
+    final engine = await LocalAsrImpl.create(kind: s.asrLocalModel);
+    if (!await engine.ready) {
+      if (!mounted) return;
+      setState(() {
+        _callPhase = CallPhase.off;
+        _callErrorText = '';
+      });
+      await _promptModelDownload();
+      return;
+    }
+    if (!mounted) return;
+    _speechReady = false;
+    setState(() {
+      _callLocal = true;
+      _callPhase = CallPhase.listening;
+      _callErrorText = '';
+      _voiceHint = '按住麦克风说话';
+    });
   }
 
   String _speechErrorCopy(String message) {
@@ -1502,6 +1560,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _startListening() async {
+    if (_callLocal) return; // 对讲机模式：等用户按住麦克风
     if (!_inCall || _busy || !_speechReady) return;
     if (_callPhase != CallPhase.listening) return;
     if (_speech.isListening) return;
@@ -1568,7 +1627,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!_inCall || _callPhase != CallPhase.speaking) return;
     final done = callNext(_callPhase, CallEvent.speechDone);
     if (done.phase != CallPhase.listening) return;
-    setState(() => _callPhase = done.phase);
+    setState(() {
+      _callPhase = done.phase;
+      if (_callLocal) _voiceHint = '按住麦克风说话';
+    });
     await _startListening();
   }
 
@@ -1592,6 +1654,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _callErrorText = '';
       _listening = false;
       _voiceHint = '';
+      _callLocal = false;
     });
   }
 
@@ -1743,6 +1806,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _listening = false;
           _voiceHint = '';
           _input.text = text.trim();
+          if (_inCall) _callPhase = CallPhase.thinking;
         });
         await _send();
       } else {
@@ -1782,7 +1846,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// Uploads the clip to the gateway's transcription endpoint.
   Future<String?> _transcribe(Settings s, String path) async {
-    if (s.asrPreset == 'local') {
+    if (s.asrPreset == 'local' || _callLocal) {
       final engine = await LocalAsrImpl.create(kind: s.asrLocalModel);
       if (!await engine.ready) {
         throw _ModelMissing();
@@ -5671,6 +5735,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         inCall: _inCall,
         onCall: _enterCall,
         onHangup: _hangup,
+        talkMode: !kIsWeb,
+        onTalkStart: _talkStart,
+        onTalkEnd: _talkEnd,
+        talkActive: _recording,
       ),
     );
   }
