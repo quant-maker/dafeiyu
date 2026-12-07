@@ -8,10 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.55.0';
+const String kFeiyuVersion = '0.56.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.56.0',
+    note: '本机语音合成多了第二个型号：ZipVoice 克隆（离线、最像人）。'
+        '设置 → 语音 → 本机模型里选，下载一次（约 135 MB），再照着提示录 8 秒参考音，'
+        '她就用那个音色说话。Kokoro 仍然在，八个中文音色不变。'
+        '说清楚一件事：ZipVoice 的权重来自 Emilia 数据集，授权没写明能不能商用——'
+        '自己用没问题，但别把模型放进公开发布的安装包里（App 是运行时下载，包里没有）。'
+        '另外修了一个会咬人的小问题：设置里换了型号，缓存着的旧引擎还在用。',
+  ),
   (
     version: '0.55.0',
     note: '语音改成按住说话：按下去就开始录，松手发送，往上拖再松手＝取消——'

@@ -1,4 +1,9 @@
-// On-device speech synthesis with Kokoro (via sherpa-onnx).
+// On-device speech synthesis (via sherpa-onnx).
+//
+// 两套模型共用这一个实现：
+//   kokoro   —— Kokoro int8 多语版，音色多、稳，慢
+//   zipvoice —— ZipVoice distill int8，零样本克隆，要一段参考音
+// 目录、就绪判断、下载、引擎配置都按型号分开，互不影响。
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -13,13 +18,20 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import 'hosts.dart';
 import 'kokoro_manifest.dart';
+import 'tts_engine.dart';
+import 'wav_parse.dart';
 
 class LocalTtsImpl {
-  LocalTtsImpl._(this._dir);
+  LocalTtsImpl._(this._dir, this.model);
 
   final Directory _dir;
+  final String model;
   final AudioPlayer _player = AudioPlayer();
   sherpa.OfflineTts? _engine;
+
+  /// ZipVoice 的参考音：读一次缓存住，别每句话都解析一遍 wav。
+  Float32List? _refSamples;
+  int _refRate = 0;
 
   static const _bundleUrl =
       'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2';
@@ -34,12 +46,26 @@ class LocalTtsImpl {
 
   static KokoroManifest? _cached;
 
-  static Future<LocalTtsImpl> create() async {
+  static Future<LocalTtsImpl> create({String model = kTtsModelKokoro}) async {
+    final String kind = normalizeTtsModel(model);
     final base = await getApplicationSupportDirectory();
-    final dir = Directory('${base.path}/kokoro');
+    final dir = Directory('${base.path}/tts_$kind');
     if (!await dir.exists()) await dir.create(recursive: true);
-    return LocalTtsImpl._(dir);
+    return LocalTtsImpl._(dir, kind);
   }
+
+  /// ZipVoice 要的声码器，单独发在 vocoder-models 那个 release 里。
+  static const _zipVocoderUrl =
+      'https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos_24khz.onnx';
+
+  static const _zipBundleUrl =
+      'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/'
+      'sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2';
+
+  static const _zipRefText = 'reference.txt';
+  static const _zipRefWav = 'reference.wav';
+
+  bool get _isZip => model == kTtsModelZipVoice;
 
   /// Chinese voices shipped with the multi-lang bundle.
   static const voices = <int, String>{
@@ -55,10 +81,56 @@ class LocalTtsImpl {
 
   File get _model => File('${_dir.path}/model.onnx');
 
-  Future<bool> get ready async => await _model.exists();
+  Future<bool> get ready async {
+    if (_isZip) {
+      return await File('${_dir.path}/encoder.int8.onnx').exists() &&
+          await File('${_dir.path}/decoder.int8.onnx').exists() &&
+          await File('${_dir.path}/vocoder.onnx').exists() &&
+          await File('${_dir.path}/$_zipRefWav').exists();
+    }
+    return await _model.exists();
+  }
+
+  /// 模型齐了、但还没录参考音——界面要能分开提示这两件事。
+  Future<bool> get modelsReady async {
+    if (_isZip) {
+      return await File('${_dir.path}/encoder.int8.onnx').exists() &&
+          await File('${_dir.path}/decoder.int8.onnx').exists() &&
+          await File('${_dir.path}/vocoder.onnx').exists();
+    }
+    return await _model.exists();
+  }
+
+  /// 参考音的文字稿是固定的那句，和 kZipVoiceRefSentence 一致。
+  Future<String> get referenceText async {
+    try {
+      final f = File('${_dir.path}/$_zipRefText');
+      if (await f.exists()) return (await f.readAsString()).trim();
+    } catch (_) {}
+    return kZipVoiceRefSentence;
+  }
+
+  /// 把用户录的那段 WAV 存成参考音。落盘 + 校验，别存一段读不出来的东西。
+  Future<void> setReference(String wavPath) async {
+    final bytes = await File(wavPath).readAsBytes();
+    final audio = parseWav(bytes);
+    if (audio.samples.isEmpty) throw WavFormatException('参考音是空的');
+    if (!refAudioLongEnough(audio.duration)) {
+      throw WavFormatException('参考音要 3~15 秒，这段是 ${audio.duration.inMilliseconds / 1000} 秒');
+    }
+    await File('${_dir.path}/$_zipRefWav').writeAsBytes(bytes);
+    await File('${_dir.path}/$_zipRefText').writeAsString(kZipVoiceRefSentence);
+    _refSamples = audio.samples;
+    _refRate = audio.sampleRate;
+    _engine = null; // 换了音色，旧的引擎实例不要了
+  }
 
   /// Mirror first (works in China), GitHub bundle as the fallback.
   Future<void> download({void Function(double progress)? onProgress}) async {
+    if (_isZip) {
+      await _downloadZipVoice(onProgress);
+      return;
+    }
     try {
       await _downloadFromMirror(onProgress);
       return;
@@ -117,7 +189,72 @@ class LocalTtsImpl {
   }
 
   /// 这个模型一共要下多少字节——界面上的「约 N MB」用它，别再手写死数字。
-  static Future<int> downloadBytes() async => (await loadManifest()).total;
+  static Future<int> downloadBytes({String model = kTtsModelKokoro}) async {
+    if (normalizeTtsModel(model) == kTtsModelZipVoice) {
+      return ttsModelApproxBytes(kTtsModelZipVoice);
+    }
+    return (await loadManifest()).total;
+  }
+
+  /// ZipVoice：主包 + 声码器，两个都要。走 archive 解包，和 Kokoro 那条兜底同路子。
+  Future<void> _downloadZipVoice(void Function(double progress)? onProgress) async {
+    final client = http.Client();
+    try {
+      // 主包
+      if (!await File('${_dir.path}/encoder.int8.onnx').exists()) {
+        final archiveFile = File('${_dir.path}/zipvoice.tar.bz2');
+        final res = await client.send(http.Request('GET', Uri.parse(_zipBundleUrl)));
+        if (res.statusCode != 200) throw Exception('下载失败 HTTP ${res.statusCode}');
+        final total = res.contentLength ?? 0;
+        var got = 0;
+        final sink = archiveFile.openWrite();
+        try {
+          await for (final chunk in res.stream) {
+            sink.add(chunk);
+            got += chunk.length;
+            if (total > 0) onProgress?.call(got / total * 0.7);
+          }
+        } finally {
+          await sink.close();
+        }
+        onProgress?.call(0.72);
+        final tar = BZip2Decoder().decodeBytes(await archiveFile.readAsBytes());
+        final entries = TarDecoder().decodeBytes(tar);
+        for (final entry in entries) {
+          if (!entry.isFile) continue;
+          final parts = entry.name.split('/');
+          // 顶层目录去掉；不需要 test_wavs（那是别人声音的样本，别留）。
+          final rel = parts.length > 1 ? parts.sublist(1).join('/') : entry.name;
+          if (rel.isEmpty || rel.startsWith('test_wavs/') || rel.endsWith('.md')) continue;
+          final out = File('${_dir.path}/$rel');
+          await out.parent.create(recursive: true);
+          await out.writeAsBytes(entry.content as List<int>);
+        }
+        await archiveFile.delete();
+      }
+      // 声码器
+      final vocoder = File('${_dir.path}/vocoder.onnx');
+      if (!await vocoder.exists()) {
+        final res = await client.send(http.Request('GET', Uri.parse(_zipVocoderUrl)));
+        if (res.statusCode != 200) throw Exception('声码器下载失败 HTTP ${res.statusCode}');
+        final total = res.contentLength ?? 0;
+        var got = 0;
+        final sink = vocoder.openWrite();
+        try {
+          await for (final chunk in res.stream) {
+            sink.add(chunk);
+            got += chunk.length;
+            if (total > 0) onProgress?.call(0.7 + got / total * 0.3);
+          }
+        } finally {
+          await sink.close();
+        }
+      }
+      onProgress?.call(1);
+    } finally {
+      client.close();
+    }
+  }
 
   static Future<KokoroManifest> loadManifest() async {
     final KokoroManifest? cached = _cached;
@@ -175,6 +312,24 @@ class LocalTtsImpl {
     if (cached != null) return cached;
 
     sherpa.initBindings();
+    if (_isZip) {
+      final config = sherpa.OfflineTtsConfig(
+        model: sherpa.OfflineTtsModelConfig(
+          zipvoice: sherpa.OfflineTtsZipVoiceModelConfig(
+            encoder: '${_dir.path}/encoder.int8.onnx',
+            decoder: '${_dir.path}/decoder.int8.onnx',
+            tokens: '${_dir.path}/tokens.txt',
+            lexicon: '${_dir.path}/lexicon.txt',
+            vocoder: '${_dir.path}/vocoder.onnx',
+          ),
+          numThreads: 2,
+          debug: false,
+        ),
+      );
+      final engine = sherpa.OfflineTts(config);
+      _engine = engine;
+      return engine;
+    }
     final config = sherpa.OfflineTtsConfig(
       model: sherpa.OfflineTtsModelConfig(
         kokoro: sherpa.OfflineTtsKokoroModelConfig(
@@ -195,6 +350,16 @@ class LocalTtsImpl {
     return engine;
   }
 
+  /// 读参考音（一次），ZipVoice 每句话都要它。
+  Future<void> _loadReference() async {
+    if (_refSamples != null) return;
+    final f = File('${_dir.path}/$_zipRefWav');
+    if (!await f.exists()) throw WavFormatException('还没录参考音');
+    final audio = parseWav(await f.readAsBytes());
+    _refSamples = audio.samples;
+    _refRate = audio.sampleRate;
+  }
+
   Future<bool> speak(
     String text, {
     int sid = 47,
@@ -206,7 +371,23 @@ class LocalTtsImpl {
     if (clean.isEmpty) return false;
 
     try {
-      final audio = _tts().generate(text: clean, sid: sid, speed: speed);
+      sherpa.GeneratedAudio audio;
+      if (_isZip) {
+        await _loadReference();
+        audio = _tts().generateWithConfig(
+          text: clean,
+          config: sherpa.OfflineTtsGenerationConfig(
+            speed: speed,
+            referenceAudio: _refSamples,
+            referenceSampleRate: _refRate,
+            referenceText: await referenceText,
+            // 4 步是官方示例的默认值：再少会糊，再多手机上等太久。
+            numSteps: 4,
+          ),
+        );
+      } else {
+        audio = _tts().generate(text: clean, sid: sid, speed: speed);
+      }
       if (audio.samples.isEmpty) return false;
       final path = '${_dir.path}/out_${DateTime.now().microsecondsSinceEpoch}.wav';
       await _writeWav(path, audio.samples, audio.sampleRate);

@@ -91,6 +91,7 @@ import 'ui/theme.dart';
 import 'ui/tokens.dart';
 import 'scene/scene_stage.dart';
 import 'voice/call_flow.dart';
+import 'voice/tts_engine.dart';
 import 'voice/vad.dart';
 import 'voice/local_asr_web.dart' if (dart.library.io) 'voice/local_asr_io.dart';
 import 'voice/local_tts_web.dart' if (dart.library.io) 'voice/local_tts_io.dart';
@@ -262,6 +263,8 @@ class Settings {
   Map<String, String> apiKeys;
   bool ttsEnabled;
   String ttsEngine;
+  /// 本机 TTS 的型号：kokoro / zipvoice。系统语音用不到它。
+  String ttsLocalModel;
   int ttsSid;
   double ttsSpeed;
   int proactiveIdleMinutes;
@@ -307,6 +310,7 @@ class Settings {
     this.apiKeys = const {},
     this.ttsEnabled = false,
     this.ttsEngine = 'system',
+    this.ttsLocalModel = kTtsModelKokoro,
     this.ttsSid = 47,
     this.ttsSpeed = 1.0,
     this.proactiveIdleMinutes = 8,
@@ -383,6 +387,7 @@ class Settings {
       apiKeys: ((j['apiKeys'] as Map?) ?? const {}).map((k, v) => MapEntry(k.toString(), v.toString())),
       ttsEnabled: j['ttsEnabled'] as bool? ?? false,
       ttsEngine: pick(j['ttsEngine'] as String?, 'system'),
+      ttsLocalModel: normalizeTtsModel(j['ttsLocalModel'] as String?),
       ttsSid: (j['ttsSid'] as num?)?.toInt() ?? 47,
       ttsSpeed: (j['ttsSpeed'] as num?)?.toDouble() ?? 1.0,
       proactiveIdleMinutes: (j['proactiveIdleMinutes'] as num?)?.toInt() ?? 8,
@@ -442,6 +447,7 @@ class Settings {
         'apiKeys': apiKeys,
         'ttsEnabled': ttsEnabled,
         'ttsEngine': ttsEngine,
+        'ttsLocalModel': ttsLocalModel,
         'ttsSid': ttsSid,
         'ttsSpeed': ttsSpeed,
         'proactiveIdleMinutes': proactiveIdleMinutes,
@@ -763,6 +769,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final AudioRecorder _recorder = AudioRecorder();
   final FlutterTts _tts = FlutterTts();
   LocalTtsImpl? _localTts;
+
+  /// 缓存住的引擎是对着某个型号建的；设置里换了型号就得重建，
+  /// 否则会拿着 Kokoro 的模型去念 ZipVoice 的配置。
+  String _localTtsModel = '';
   /// 通话循环：录音 → 检测到停顿时切段 → 转写 → 回话。
   /// 不再依赖系统语音识别——国产 ROM 经常没有中文识别服务，
   /// 表现就是「打电话」一按就报错，或者一直卡在「在听」。
@@ -5001,6 +5011,17 @@ String _workFailReason = '';
 
   // ---------------- speech out ----------------
 
+  /// 按型号取引擎；型号变了就丢掉旧实例。
+  Future<LocalTtsImpl> _localTtsFor(String model) async {
+    final String kind = normalizeTtsModel(model);
+    final LocalTtsImpl? cached = _localTts;
+    if (cached != null && _localTtsModel == kind) return cached;
+    final engine = await LocalTtsImpl.create(model: kind);
+    _localTts = engine;
+    _localTtsModel = kind;
+    return engine;
+  }
+
   Future<void> _speak(
     String text, {
     bool force = false,
@@ -5013,7 +5034,7 @@ String _workFailReason = '';
 
     if (s.ttsEngine == 'local') {
       try {
-        final engine = _localTts ??= await LocalTtsImpl.create();
+        final engine = await _localTtsFor(s.ttsLocalModel);
         if (await engine.ready) {
           final ok = await engine.speak(
             spoken,
@@ -5046,7 +5067,7 @@ String _workFailReason = '';
       debugPrint('[feiyu] system tts FAILED: $e');
       // 有些手机根本没装中文语音包。Kokoro 只差一次下载，别让她哑掉。
       try {
-        final engine = _localTts ??= await LocalTtsImpl.create();
+        final engine = await _localTtsFor(s.ttsLocalModel);
         if (await engine.ready) {
           await engine.speak(
             spoken,
@@ -5897,9 +5918,14 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _sceneImage;
   late bool _ttsEnabled;
   late String _ttsEngine;
+  late String _ttsModel;
+  bool _ttsModelsReady = false;
+  bool _ttsRefReady = false;
+  bool _recordingRef = false;
+  final AudioRecorder _refRecorder = AudioRecorder();
+  int _refSecondsLeft = 0;
   late int _ttsSid;
   late double _ttsSpeed;
-  bool _ttsModelReady = false;
   /// 语音模型的真实体积（从包内清单算，界面不再手写死数字）。
   int _ttsModelBytes = 0;
   String _comfyStatus = '';
@@ -5963,13 +5989,20 @@ class _SettingsPageState extends State<SettingsPage> {
     _sceneImage = widget.initial.sceneImage;
     _ttsEnabled = widget.initial.ttsEnabled;
     _ttsEngine = widget.initial.ttsEngine;
+    _ttsModel = normalizeTtsModel(widget.initial.ttsLocalModel);
     _ttsSid = widget.initial.ttsSid;
     _ttsSpeed = widget.initial.ttsSpeed;
-    LocalTtsImpl.downloadBytes().then((bytes) {
+    LocalTtsImpl.downloadBytes(model: _ttsModel).then((bytes) {
       if (mounted) setState(() => _ttsModelBytes = bytes);
     }).catchError((Object _) {});
-    LocalTtsImpl.create().then((e) => e.ready).then((ok) {
-      if (mounted) setState(() => _ttsModelReady = ok);
+    LocalTtsImpl.create(model: _ttsModel).then((e) async {
+      final models = await e.modelsReady;
+      final ref = await e.ready;
+      if (!mounted) return;
+      setState(() {
+        _ttsModelsReady = models;
+        _ttsRefReady = ref && models;
+      });
     }).catchError((Object _) {});
     if (!kIsWeb) {
       LocalAsrImpl.create(kind: widget.initial.asrLocalModel).then((e) => e.ready).then((ok) {
@@ -6035,6 +6068,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    unawaited(_refRecorder.dispose());
     _scrollCtl.dispose();
     _base.dispose();
     _asr.dispose();
@@ -6136,18 +6170,93 @@ class _SettingsPageState extends State<SettingsPage> {
     await _testComfy();
   }
 
+  /// 录一段参考音给 ZipVoice 用：固定句子、固定 8 秒，不用再打逐字稿。
+  Future<void> _recordReference() async {
+    if (_recordingRef) return;
+    String? path;
+    try {
+      if (!await _refRecorder.hasPermission()) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('没有麦克风权限')),
+          );
+        }
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      path = '${dir.path}/ref_${DateTime.now().millisecondsSinceEpoch}.wav';
+      await _refRecorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.wav,
+          sampleRate: 16000,
+          numChannels: 1,
+        ),
+        path: path,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('录音启动失败：$e')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _recordingRef = true;
+      _refSecondsLeft = kRefAudioDefault.inSeconds;
+    });
+    for (var i = kRefAudioDefault.inSeconds; i > 0; i--) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted || !_recordingRef) break;
+      setState(() => _refSecondsLeft = i - 1);
+    }
+    String? out;
+    try {
+      out = await _refRecorder.stop();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _recordingRef = false;
+      _refSecondsLeft = 0;
+    });
+    out ??= path;
+    try {
+      final engine = await LocalTtsImpl.create(model: kTtsModelZipVoice);
+      await engine.setReference(out);
+      if (!mounted) return;
+      setState(() => _ttsRefReady = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('参考音存好了：换到 ZipVoice 就用这个音色说话')),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('这段参考音用不了：$e')),
+        );
+      }
+    }
+    await deleteTempFile(out);
+  }
+
   Future<void> _downloadTts() async {
     setState(() {
       _downloadingTts = true;
       _ttsProgress = 0;
     });
     try {
-      final engine = await LocalTtsImpl.create();
+      final engine = await LocalTtsImpl.create(model: _ttsModel);
       await engine.download(onProgress: (p) {
         if (mounted) setState(() => _ttsProgress = p);
       });
+      final models = await engine.modelsReady;
       final ok = await engine.ready;
-      if (mounted) setState(() => _ttsModelReady = ok);
+      if (mounted) {
+        setState(() {
+          _ttsModelsReady = models;
+          _ttsRefReady = ok;
+        });
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('下载失败：$e')));
@@ -6224,6 +6333,7 @@ class _SettingsPageState extends State<SettingsPage> {
       sceneImage: _sceneImage,
       ttsEnabled: _ttsEnabled,
       ttsEngine: _ttsEngine,
+      ttsLocalModel: _ttsModel,
       ttsSid: _ttsSid,
       ttsSpeed: _ttsSpeed,
       provider: _provider,
@@ -6860,19 +6970,96 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (_ttsEngine == 'local') ...[
                   const SizedBox(height: 12),
                   SettingsRow(
-                    label: '音色',
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _ttsSid,
+                    label: '本机模型',
+                    description: 'Kokoro 音色多；ZipVoice 能用你自己的音色说话',
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _ttsModel,
                       isExpanded: true,
-                      items: LocalTtsImpl.voices.entries
-                          .map((e) => DropdownMenuItem(
-                                value: e.key,
-                                child: Text(e.value, style: AppType.bodySmall),
-                              ))
-                          .toList(),
-                      onChanged: (v) => setState(() => _ttsSid = v ?? 47),
+                      items: const [
+                        DropdownMenuItem(
+                          value: kTtsModelKokoro,
+                          child: Text('Kokoro（稳，慢）', style: AppType.bodySmall),
+                        ),
+                        DropdownMenuItem(
+                          value: kTtsModelZipVoice,
+                          child: Text('ZipVoice 克隆（最像人）', style: AppType.bodySmall),
+                        ),
+                      ],
+                      onChanged: (v) => setState(() {
+                        _ttsModel = normalizeTtsModel(v);
+                        _ttsModelsReady = false;
+                        _ttsRefReady = false;
+                      }),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    ttsModelNote(_ttsModel),
+                    style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
+                  ),
+                  if (_ttsModel == kTtsModelKokoro) ...[
+                    const SizedBox(height: 12),
+                    SettingsRow(
+                      label: '音色',
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _ttsSid,
+                        isExpanded: true,
+                        items: LocalTtsImpl.voices.entries
+                            .map((e) => DropdownMenuItem(
+                                  value: e.key,
+                                  child: Text(e.value, style: AppType.bodySmall),
+                                ))
+                            .toList(),
+                        onChanged: (v) => setState(() => _ttsSid = v ?? 47),
+                      ),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.m),
+                      decoration: BoxDecoration(
+                        color: AppPalette.surfaceHi,
+                        borderRadius: BorderRadius.circular(AppRadii.m),
+                        border: Border.all(color: AppPalette.line),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text('照着这句读：', style: AppType.caption.copyWith(color: AppPalette.text3)),
+                          const SizedBox(height: 4),
+                          SelectableText(
+                            kZipVoiceRefSentence,
+                            style: AppType.body.copyWith(color: AppPalette.text1),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _recordingRef
+                                ? '正在录…还有 $_refSecondsLeft 秒'
+                                : (_ttsRefReady ? '参考音已就绪（可以重录）' : '还没录参考音'),
+                            style: AppType.caption.copyWith(
+                              color: _recordingRef || _ttsRefReady
+                                  ? AppPalette.primary
+                                  : AppPalette.text3,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextButton.icon(
+                            key: const ValueKey('settings-tts-ref-record'),
+                            onPressed: _recordingRef ? null : _recordReference,
+                            icon: Icon(
+                              _recordingRef ? Icons.mic : Icons.mic_none,
+                              size: 16,
+                              color: _recordingRef ? AppPalette.danger : null,
+                            ),
+                            label: Text(
+                              _recordingRef ? '录音中…' : '录 ${kRefAudioDefault.inSeconds} 秒参考音',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -6895,9 +7082,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: TextButton.icon(
                       onPressed: _downloadingTts ? null : _downloadTts,
                       icon: const Icon(Icons.download_outlined, size: 18),
-                      label: Text(_ttsModelReady
-          ? '模型已就绪（点击重新下载）'
-          : '下载语音模型（约 ${_ttsModelBytes > 0 ? (_ttsModelBytes / 1048576).round() : 209} MB）'),
+                      label: Text(_ttsModelsReady
+                          ? '模型已就绪（点击重新下载）'
+                          : '下载语音模型（约 ${((_ttsModelBytes > 0 ? _ttsModelBytes : ttsModelApproxBytes(_ttsModel)) / 1048576).round()} MB）'),
                     ),
                   ),
                   if (_downloadingTts) ...[
