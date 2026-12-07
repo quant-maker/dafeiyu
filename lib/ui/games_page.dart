@@ -114,7 +114,18 @@ class _GamesPageState extends State<GamesPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('她的作品')),
+      appBar: AppBar(
+        title: const Text('她的作品'),
+        actions: <Widget>[
+          // 她那边刚说完做好、这边没刷出来时，最省事的一步就是按一下。
+          IconButton(
+            key: const ValueKey<String>('games-refresh'),
+            tooltip: '刷新',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => unawaited(_load()),
+          ),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -161,7 +172,9 @@ class _GamesPageState extends State<GamesPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     child: Text(
-                      '还没有。跟她说「做个游戏，比如接东西那种」，她会先想玩法再写，写好出现在这儿。',
+                      '还没有。跟她说「做个游戏，比如接东西那种」，她会先想玩法再写，'
+                      '写好出现在这儿。她要说已经做好了、这儿却空着，点右上角刷新；'
+                      '还是没有，就是没真存进去。',
                       textAlign: TextAlign.center,
                       style: AppType.body.copyWith(color: AppPalette.text3),
                     ),

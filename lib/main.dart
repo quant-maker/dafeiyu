@@ -19,6 +19,7 @@ import 'companion/feed_inbox.dart';
 import 'companion/game.dart';
 import 'companion/game_marker.dart';
 import 'companion/builtin_games.dart';
+import 'companion/work_claim.dart';
 import 'companion/chat_queue.dart';
 import 'companion/design_kit.dart';
 import 'companion/figure_prompt.dart';
@@ -951,6 +952,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _selecting = false;
   final Set<int> _selected = <int>{};
   String? _error;
+
+/// 这一轮作品到底有没有真的落盘。她说「做好了」不算，工具返回才算。
+/// 主人遇到过「它说发布了、作品列表里什么都没有」，所以这里要能对账。
+bool _workSavedThisTurn = false;
+bool _workFailedThisTurn = false;
+String _workFailReason = '';
   String? _pendingImage;
 
   /// 粘贴监听的取消函数（只有 web 真的需要）。
@@ -2431,6 +2438,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '只改他说的那部分，用同一个 id 交回，并说清改了什么。别每次新建一份。'
           '（漏了 id 也不致命：标题不变的话会按标题认领成同一件，版本号 +1；'
           '但**改了名字就会变成新作品**，所以改版时标题别动。）'
+          '**成败只看工具返回**：返回里有 id= 才算做好了；返回的是退回理由或者'
+          '「没存成：…」，那就是没成——照实说没成，别对主人说「做好了」「发布了」，'
+          '更别说「你去作品里看看」。他看不到，就是没存进去。'
+          '这种做法上过一次当（他说「它说发布了但我看不到」），别再来一遍。'
           '不合格的东西（没输入、没动画、外链资源、写死画布）会被直接退回，你改完再交。'
           '宁可少做，也别做一堆粗糙的。写好后对话里自动出现卡片，别让他去设置里翻。'
           '外观上：先抄起稿 CSS 再改，别退回浏览器默认字体和纯色方块；交稿前过一遍那 8 条自查。'
@@ -2489,6 +2500,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         return;
       }
     }
+    _workSavedThisTurn = false;
+    _workFailedThisTurn = false;
+    _workFailReason = '';
     _input.clear();
     _pendingThreadTimer?.cancel();
     _pendingThreadTimer = null;
@@ -2520,11 +2534,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       });
     }
     final reply = await _runAgent();
+    if (mounted) _reconcileWorkClaim(reply);
     if (!mounted) return;
     if (_inCall && _callPhase == CallPhase.thinking) {
       await _runCallReply(reply);
     }
     if (mounted) _armPresence();
+  }
+
+  /// 她说「做好了」，但这轮没有作品真的落盘——这件事不能只让她自己知道。
+  ///
+  /// 主人报过「它说发布了作品，但我看不到」，而那一轮 make_game 要么被退回、
+  /// 要么根本没调。对话里只有她一句「做好了」，最容易让人白等，所以这里直接
+  /// 在输入框上方挂一条提示，说清是没成、还是根本没存。
+  void _reconcileWorkClaim(String reply) {
+    if (_workSavedThisTurn) return;
+    if (!_workFailedThisTurn && !claimsWorkDone(reply)) return;
+    final String why = _workFailedThisTurn
+        ? (_workFailReason.isEmpty ? '没真的存下来' : _workFailReason)
+        : '这一轮根本没走到打包入库那一步';
+    setState(() {
+      _error = '她说做好了，但其实没存成：$why。'
+          '跟她说「再存一次，成了再说」，别去作品里找——那里现在没有。';
+    });
   }
 
   void _enqueue(String text, String? image) {
@@ -3311,12 +3343,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (name == 'make_game') {
       final String title = (args['title'] ?? '').toString().trim();
       final String html = extractHtml((args['html'] ?? '').toString());
-      if (title.isEmpty || html.trim().isEmpty) return '标题或代码是空的，没存。';
+      if (title.isEmpty || html.trim().isEmpty) {
+        _workFailedThisTurn = true;
+        _workFailReason = '标题或代码是空的';
+        return '标题或代码是空的，没存。';
+      }
       // 先过关再存：粗糙的东西不该出现在他面前。
       final List<GameIssue> issues = reviewGame(html);
       final String verdict = reviewMessage(issues);
       if (verdict.isNotEmpty) {
         debugPrint('[feiyu] game review rejected: ${issues.length} issue(s)');
+        _workFailedThisTurn = true;
+        _workFailReason = '没过验收（${issues.length} 处不合格）';
         return verdict;
       }
       final GameSaveOutcome outcome = await _gameStore.saveDetailed(
@@ -3329,6 +3367,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       );
       final Game? game = outcome.game;
       if (game == null) {
+        _workFailedThisTurn = true;
+        _workFailReason = outcome.reason;
         // 以前只说「没存成」，她分不清是 id 不对还是内容被拦，
         // 就拿着同一个坏 id 反复重试。现在把原因和下一步都给她。
         return '没存成：${outcome.reason}\n'
@@ -3341,6 +3381,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         unawaited(ChatStore.save(_messages));
         _scrollToEnd();
       }
+      _workSavedThisTurn = true;
       unawaited(_reloadWorks());
       _openGamesHint();
       final String wrote = outcome.recovered

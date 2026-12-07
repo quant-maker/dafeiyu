@@ -8,10 +8,18 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.51.0';
+const String kFeiyuVersion = '0.52.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.52.0',
+    note: '「她说发布了、我看不到」这类事现在能当场对账：一轮结束时如果她嘴上说做好了、'
+        '这一轮却没有作品真的落盘，输入框上方会直接说清是没过验收、没存下来、还是根本'
+        '没走到入库那一步，不让你去空列表里白找。她自己也被告知了：返回里没有 id= 就不'
+        '许说「做好了」。作品页右上角加了刷新，空列表也写明了「她要说做好了这儿却空着，'
+        '就是没真存进去」。',
+  ),
   (
     version: '0.51.0',
     note: '内置了 cc-ai.cn 那站的 14 款「离线可玩」作品：盐线、水所收藏、灯落、余烬深渊、'
