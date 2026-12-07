@@ -109,7 +109,12 @@ node server/server.mjs
 · 输入长边超过 768 先缩到 768：再大就要等太久，而且收益很低
 
 运行时用的是 `flutter_onnxruntime`（ONNX Runtime 1.28）：这是这个 App 里第二套推理运行时
-（第一套是 sherpa-onnx 自带的，给识别和语音合成用）。两套并存，主包会大几 MB。
+（第一套是 sherpa-onnx 自带的）。有意思的是主包几乎没变大（+0.26 MB，58.72 MB → 58.98 MB）：
+sherpa 本来就带一份 21 MB 的 `libonnxruntime.so`，插件那份把它的位置顶掉了；
+真正白涨的是 AAR 里 `armeabi-v7a` / `x86_64` 两份（30 MB），已经在 Gradle 里裁掉。
+
+代价是 sherpa 现在跑在 1.28 上（它当年编在更旧的 ORT 上）。ORT 的 C API 向后兼容：
+旧版本请求由新库满足，反过来不行——所以留新不留旧，这条写在 `android/app/build.gradle.kts` 里。
 
 #### 同声传译
 

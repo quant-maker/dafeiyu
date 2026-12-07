@@ -17,8 +17,9 @@ const List<({String version, String note})> kChangeNotes = <({String version, St
     note: '加了本机照片超分：＋ → 照片超分，选张图放大 4 倍，全程离线，图不上传，'
         '也不依赖你电脑上的 ComfyUI。用的是 Real-ESRGAN general-x4v3（1.2M 参数、约 5 MB），'
         '不是效果最好的 x4plus（60 多 MB，手机上一张图要分钟级）。'
-        '为了能在手机上跑，ONNX Runtime 是新加的依赖；之前那些端侧模型（识别、合成）'
-        '是 sherpa-onnx 自带的那套，两套运行时并存，主包会大一点。'
+        'ONNX Runtime 是新加的依赖（之前端侧模型用的是 sherpa-onnx 自带的那套）。'
+        '主包几乎没变大（+0.26 MB）：sherpa 本来就有份 21 MB 的 libonnxruntime.so，'
+        '插件那份把它顶掉了；AAR 里另外两个 ABI 的 30 MB 已经裁掉。'
         '超过 768px 的图先缩到 768 再放大，所以「4 倍」是相对处理后的尺寸说的。',
   ),
   (
