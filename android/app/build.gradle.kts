@@ -28,6 +28,11 @@ android {
         jniLibs {
             // ndk.abiFilters alone did not prune the AAR-provided .so files.
             excludes += setOf("lib/armeabi-v7a/**", "lib/x86_64/**")
+            // sherpa_onnx 的安卓包自带一份 libonnxruntime.so，onnxruntime 插件也带一份，
+            // 合并时报 "2 files found with path lib/arm64-v8a/libonnxruntime.so"。
+            // 保留一份就行：ORT 的 C API 向后兼容，新库能满足 sherpa 请求的旧 ABI；
+            // 反过来（用 sherpa 的旧库去满足插件的 1.28）会拿到 null。
+            pickFirsts += "**/libonnxruntime.so"
         }
         resources {
             excludes += setOf("**/*.wasm")
