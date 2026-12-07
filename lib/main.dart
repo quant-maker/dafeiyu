@@ -55,6 +55,7 @@ import 'companion/initiative_budget.dart';
 import 'comfy/comfy.dart';
 import 'comfy/comfy_page.dart';
 import 'dsh/console_page.dart';
+import 'dsh/remote_page.dart';
 import 'dsh/toolbox.dart';
 import 'comfy/engine.dart';
 import 'comfy/prompt.dart';
@@ -230,6 +231,10 @@ class Settings {
   String toolboxUrl;
   String toolboxToken;
 
+  /// 电脑上 DSH 自己的网页（带 ?token= 的局域网地址）。
+  /// 和工具箱是两条路：工具箱是「交一件活」，这个是把 DSH 的会话列表整个搬到手机上。
+  String dshWebUrl;
+
   /// DSH 想在目录外面动手时，自动放行还是拦住。默认拦——那是提权请求。
   bool toolboxAutoApprove;
 
@@ -278,6 +283,7 @@ class Settings {
     this.comfyUrl = 'http://192.168.1.10:8188',
     this.toolboxUrl = '',
     this.toolboxToken = '',
+    this.dshWebUrl = '',
     this.toolboxAutoApprove = false,
     this.searchKey = '',
     this.searchProvider = 'free',
@@ -351,6 +357,7 @@ class Settings {
       comfyUrl: pick(j['comfyUrl'] as String?, 'http://192.168.1.10:8188'),
       toolboxUrl: (j['toolboxUrl'] ?? '') as String? ?? '',
       toolboxToken: (j['toolboxToken'] ?? '') as String? ?? '',
+      dshWebUrl: (j['dshWebUrl'] ?? '') as String? ?? '',
       toolboxAutoApprove: j['toolboxAutoApprove'] as bool? ?? false,
       searchKey: (j['searchKey'] ?? '') as String? ?? '',
     searchProvider: (j['searchProvider'] ?? 'free') as String? ?? 'free',
@@ -412,6 +419,7 @@ class Settings {
         'sceneImage': sceneImage,
         'comfyUrl': comfyUrl,
         'toolboxUrl': toolboxUrl,
+      'dshWebUrl': dshWebUrl,
         'toolboxToken': toolboxToken,
         'toolboxAutoApprove': toolboxAutoApprove,
         'searchKey': searchKey,
@@ -5813,6 +5821,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late bool _visionEnabled;
   late final TextEditingController _comfyUrl;
   late final TextEditingController _toolboxUrl;
+  late final TextEditingController _dshWebUrl;
   late final TextEditingController _toolboxToken;
   late final TextEditingController _searchKey;
   late String _searchProvider;
@@ -5878,6 +5887,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _visionEnabled = widget.initial.visionEnabled;
     _comfyUrl = TextEditingController(text: widget.initial.comfyUrl);
     _toolboxUrl = TextEditingController(text: widget.initial.toolboxUrl);
+    _dshWebUrl = TextEditingController(text: widget.initial.dshWebUrl);
     _toolboxToken = TextEditingController(text: widget.initial.toolboxToken);
     _searchKey = TextEditingController(text: widget.initial.searchKey);
     _searchProvider = widget.initial.searchProvider;
@@ -5936,6 +5946,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _visionModel.dispose();
     _comfyUrl.dispose();
     _toolboxUrl.dispose();
+    _dshWebUrl.dispose();
     _toolboxToken.dispose();
     _comfyWorkflow.dispose();
     _comfyRemoveBg.dispose();
@@ -6133,6 +6144,7 @@ class _SettingsPageState extends State<SettingsPage> {
       comfyWorkflowRemoveBg: _comfyRemoveBg.text,
       comfyWorkflowEdit: _comfyEdit.text,
       toolboxUrl: _toolboxUrl.text.trim(),
+      dshWebUrl: _dshWebUrl.text.trim(),
       toolboxToken: _toolboxToken.text.trim(),
       toolboxAutoApprove: _toolboxAutoApprove,
       searchKey: _searchKey.text.trim(),
@@ -7619,6 +7631,41 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: const Icon(Icons.terminal_rounded, size: 16),
                   label: const Text('打开指挥台（看它干活的细节）', style: TextStyle(fontSize: 12)),
                 ),
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1),
+              const SizedBox(height: 14),
+              SettingsRow(
+                label: '电脑的 DSH 网页',
+                child: TextField(
+                  key: const ValueKey('settings-dsh-web-url'),
+                  controller: _dshWebUrl,
+                  decoration: const InputDecoration(
+                    hintText: 'http://192.168.1.7:3091/?token=...',
+                    isDense: true,
+                    helperText: '这条和上面的工具箱不是一回事：上面是「交一件活」，'
+                        '这里是 DSH 自己的界面——会话列表、接着聊、审批都在里面。'
+                        '地址带 token，每次重启 DSH 都会变。',
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('settings-dsh-web-open'),
+                  onPressed: _dshWebUrl.text.trim().isEmpty
+                      ? null
+                      : () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => RemoteDshPage(url: _dshWebUrl.text.trim()),
+                          )),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: const Text('打开电脑上的 DSH', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+              Text(
+                '电脑上跑一条 server\\dsh-lan.ps1：网卡地址、防火墙、token 三件事一次做对，'
+                '跑完把该填的地址复制到剪贴板。直接 dsh web 只绑 127.0.0.1，手机连不上。',
+                style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
               ),
             ],
           ),

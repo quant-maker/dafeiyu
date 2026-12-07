@@ -8,10 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.53.0';
+const String kFeiyuVersion = '0.54.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.54.0',
+    note: '手机连电脑上的 DSH：加了 server\\dsh-lan.ps1，一条命令把「绑哪块网卡、'
+        '开防火墙、拿本次的 token」三件事做对，并把该填的地址复制到剪贴板——'
+        '直接 dsh web 只绑 127.0.0.1 且每次换 token，手机那边表现就是「连不上」。'
+        '设置 → 指挥台新增「电脑的 DSH 网页」：填进去就能在 App 里打开 DSH 自己的界面，'
+        '会话列表、接着聊、审批都在那儿（和电脑上是同一套，不是重画的）。'
+        '原来那个工具箱仍然只管「在聊天里派活」，两条路分开写清楚了。',
+  ),
   (
     version: '0.53.0',
     note: '「她说发布了、我看不到」这类事现在能当场对账：一轮结束时如果她嘴上说做好了、'
