@@ -89,6 +89,7 @@ import 'ui/overlays.dart';
 import 'ui/scrim.dart';
 import 'ui/surfaces.dart';
 import 'ui/theme.dart';
+import 'ui/upscale_page.dart';
 import 'ui/tokens.dart';
 import 'scene/scene_stage.dart';
 import 'voice/call_flow.dart';
@@ -1974,6 +1975,21 @@ String _workFailReason = '';
     }
   }
 
+  void _openUpscale() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => UpscalePage(
+          onSendToChat: (png) {
+            setState(() {
+              _messages.add(Message('user', '（我放大了这张图）', imageBase64: base64Encode(png)));
+            });
+            unawaited(ChatStore.save(_messages));
+          },
+        ),
+      ),
+    );
+  }
+
   void _imageSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -1999,6 +2015,17 @@ String _workFailReason = '';
               onTap: () {
                 Navigator.pop(context);
                 _pickImage(ImageSource.gallery);
+              },
+            ),
+            ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              leading: const Icon(Icons.hd_outlined),
+              title: const Text('照片超分'),
+              subtitle: const Text('本机放大 4 倍，离线，图不上传'),
+              onTap: () {
+                Navigator.pop(context);
+                _openUpscale();
               },
             ),
             if (!kIsWeb && clipboardImageSupported)

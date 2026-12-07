@@ -8,10 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.57.0';
+const String kFeiyuVersion = '0.58.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.58.0',
+    note: '加了本机照片超分：＋ → 照片超分，选张图放大 4 倍，全程离线，图不上传，'
+        '也不依赖你电脑上的 ComfyUI。用的是 Real-ESRGAN general-x4v3（1.2M 参数、约 5 MB），'
+        '不是效果最好的 x4plus（60 多 MB，手机上一张图要分钟级）。'
+        '为了能在手机上跑，ONNX Runtime 是新加的依赖；之前那些端侧模型（识别、合成）'
+        '是 sherpa-onnx 自带的那套，两套运行时并存，主包会大一点。'
+        '超过 768px 的图先缩到 768 再放大，所以「4 倍」是相对处理后的尺寸说的。',
+  ),
   (
     version: '0.57.0',
     note: '加了同声传译：设置 → 语音 → 同声传译选个目标语言，之后按住说话或打电话'

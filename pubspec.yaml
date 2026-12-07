@@ -49,6 +49,7 @@ dependencies:
   flutter_svg: ^2.0.10
   drift: ^2.31.0
   sqlite3_flutter_libs: ^0.5.42
+  flutter_onnxruntime: ^1.10.0
 
 dev_dependencies:
   flutter_test:
