@@ -245,6 +245,16 @@ node server/server.mjs
 升级门槛递增（12 + 等级 × 8 点），升级时对话上方会闪一行提示。
 设置 → 记忆与会话 → 她的技能 里能看到每项的等级、熟练度和一句评语。
 
+### 内置作品（第三方）
+
+「她的作品」页里的 14 款第三方游戏来自 <https://www.cc-ai.cn/fable-games/index.html>
+的「离线可玩」归档，整目录放进 `assets/games/fable/`，web 走 iframe `src`、安卓走
+`loadFlutterAsset`（不拼成字符串，否则相对路径会全断）。
+
+**这些不是本项目的代码，仅供本人私下使用。** 逐款的上游仓库、许可证和「要公开发布时
+该怎么删」写在 [`assets/games/fable/NOTICE.md`](assets/games/fable/NOTICE.md)：
+14 款里只有「突突车」是 MIT，其余上游没有 LICENSE（默认保留所有权利）。
+
 ### Android（CI）
 
 推 `v*` tag 或在 Actions 手动触发 `build` 工作流，会产出 arm64 APK 并挂到 Release，无需本地构建。
