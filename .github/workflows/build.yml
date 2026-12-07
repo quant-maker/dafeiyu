@@ -200,13 +200,21 @@ jobs:
     needs: [android, web]
     runs-on: ubuntu-latest
     steps:
+      # 超分模型直接从仓库里取（见下面的 files），所以这里也要一份工作区。
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
 
+      # 超分模型不进 APK，装完再下；但总得有个能下的地方。GitHub Release 是
+      # 唯一一个手机上直接拿得到的地址（和 ASR/TTS 的模型一个路子），所以把
+      # 仓库里那份当 release asset 传上去，文件名必须和 UpscaleModel.url 一致。
       - uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/**/*
+          files: |
+            artifacts/**/*
+            assets/models/realesr-general-x4v3.onnx
           generate_release_notes: true
           body: |
             ## 大肥鱼 ${{ github.ref_name }}
