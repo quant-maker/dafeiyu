@@ -11,14 +11,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
 import 'companion/feed_fetch.dart';
 import 'companion/feed_inbox.dart';
 import 'companion/game.dart';
 import 'companion/game_marker.dart';
 import 'companion/builtin_games.dart';
+import 'companion/temp_file.dart';
 import 'companion/work_claim.dart';
 import 'companion/chat_queue.dart';
 import 'companion/design_kit.dart';
@@ -92,6 +91,7 @@ import 'ui/theme.dart';
 import 'ui/tokens.dart';
 import 'scene/scene_stage.dart';
 import 'voice/call_flow.dart';
+import 'voice/vad.dart';
 import 'voice/local_asr_web.dart' if (dart.library.io) 'voice/local_asr_io.dart';
 import 'voice/local_tts_web.dart' if (dart.library.io) 'voice/local_tts_io.dart';
 
@@ -762,9 +762,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   List<Message> _messages = [];
   final AudioRecorder _recorder = AudioRecorder();
   final FlutterTts _tts = FlutterTts();
-  final SpeechToText _speech = SpeechToText();
   LocalTtsImpl? _localTts;
-  bool _speechReady = false;
+  /// 通话循环：录音 → 检测到停顿时切段 → 转写 → 回话。
+  /// 不再依赖系统语音识别——国产 ROM 经常没有中文识别服务，
+  /// 表现就是「打电话」一按就报错，或者一直卡在「在听」。
+  StreamSubscription<Amplitude>? _callAmp;
+  Timer? _callChunkTimer;
+  bool _callChunkActive = false;
+  final SpeechTail _callTail = SpeechTail();
+  int _callFailStreak = 0;
+  String? _callChunkPath;
   CallPhase _callPhase = CallPhase.off;
   String _callErrorText = '';
   bool get _inCall => _callPhase != CallPhase.off;
@@ -1181,7 +1188,8 @@ String _workFailReason = '';
   void dispose() {
     _cancelPaste?.call();
     _callPhase = CallPhase.off;
-    unawaited(_speech.stop());
+    _callAmp?.cancel();
+    _callChunkTimer?.cancel();
     unawaited(_tts.stop());
     final local = _localTts;
     if (local != null) unawaited(local.stop());
@@ -1365,12 +1373,9 @@ String _workFailReason = '';
 
   // ---------------- voice ----------------
 
-  Future<void> _toggleVoice() async {
-    if (_inCall) return;
-    if (_recording) {
-      await _finishRecording();
-      return;
-    }
+  /// 按住麦克风：手指按下的那一刻就开始录。
+  Future<void> _holdStart() async {
+    if (_inCall || _recording) return;
     final s = _settings;
     if (s == null) return;
     final bool localAsr = s.asrPreset == 'local';
@@ -1381,7 +1386,7 @@ String _workFailReason = '';
     if (localAsr) {
       final engine = await LocalAsrImpl.create(kind: s.asrLocalModel);
       if (!await engine.ready) {
-        await _promptModelDownload();
+        unawaited(_promptModelDownload());
         return;
       }
     }
@@ -1408,7 +1413,7 @@ String _workFailReason = '';
         _recording = true;
         _listening = true;
         _recordPath = path;
-        _voiceHint = '正在录音…再点一次结束';
+        _voiceHint = '正在录音…松手发送，上滑取消';
         _error = null;
       });
     } catch (e) {
@@ -1421,6 +1426,28 @@ String _workFailReason = '';
     }
   }
 
+  /// 松手：取消就把这段扔掉（不占 token、不留垃圾文件），否则转写并发送。
+  Future<void> _holdEnd(bool cancelled) async {
+    if (!_recording) return;
+    if (cancelled) {
+      _recording = false;
+      String? path;
+      try {
+        path = await _recorder.stop();
+      } catch (_) {}
+      path ??= _recordPath;
+      if (path != null) await deleteTempFile(path);
+      if (!mounted) return;
+      setState(() {
+        _listening = false;
+        _voiceHint = '';
+        _recordPath = null;
+      });
+      return;
+    }
+    await _finishRecording();
+  }
+
   // ---------------- hands-free call mode ----------------
 
   Future<void> _enterCall() async {
@@ -1429,120 +1456,178 @@ String _workFailReason = '';
       _callPhase = CallPhase.off;
       _callErrorText = '';
       _error = null;
+      _callFailStreak = 0;
     });
-    try {
-      final ok = await _speech.initialize(
-        onError: _onSpeechError,
-        onStatus: _onSpeechStatus,
-      );
-      if (!mounted) return;
-      if (!ok) {
+    final Settings? s = _settings;
+    if (s == null) return;
+    // 通话用的是和按住说话同一条链路（录音 → 转写），所以先把它需要的都备齐。
+    if (s.asrPreset != 'local' && s.apiKey.isEmpty) {
+      setState(() {
+        _callPhase = CallPhase.error;
+        _callErrorText = '通话要用语音识别：先去设置里填 API Key，或者把语音识别切成「本机离线」';
+      });
+      return;
+    }
+    if (s.asrPreset == 'local') {
+      final engine = await LocalAsrImpl.create(kind: s.asrLocalModel);
+      if (!await engine.ready) {
         setState(() {
           _callPhase = CallPhase.error;
-          _callErrorText = kIsWeb
-              ? '浏览器不支持语音识别（试试 Chrome）'
-              : '没有可用的语音识别（检查系统语音服务）';
+          _callErrorText = '离线语音模型还没下载，先把模型下完再打';
+        });
+        await _promptModelDownload();
+        return;
+      }
+    }
+    try {
+      if (!await _recorder.hasPermission()) {
+        if (!mounted) return;
+        setState(() {
+          _callPhase = CallPhase.error;
+          _callErrorText = '没有麦克风权限';
         });
         return;
       }
-      _speechReady = true;
-      final t = callNext(_callPhase, CallEvent.start);
-      setState(() {
-        _callPhase = t.phase;
-        _callErrorText = '';
-      });
-      await _startListening();
+    } catch (_) {}
+    if (!mounted) return;
+    final t = callNext(_callPhase, CallEvent.start);
+    setState(() {
+      _callPhase = t.phase;
+      _callErrorText = '';
+    });
+    await _callListenOnce();
+  }
+
+  /// 通话中「听」的那一段：开录、等停顿、切段。
+  Future<void> _callListenOnce() async {
+    if (!_inCall || _callPhase != CallPhase.listening || _busy) return;
+    if (_callChunkActive) return;
+    final Settings? s = _settings;
+    if (s == null) return;
+    final bool local = s.asrPreset == 'local';
+    String path;
+    try {
+      final dir = await getTemporaryDirectory();
+      path = '${dir.path}/feiyu_call_${DateTime.now().millisecondsSinceEpoch}.'
+          '${local ? 'wav' : 'm4a'}';
+      final config = local
+          ? const RecordConfig(
+              encoder: AudioEncoder.wav,
+              sampleRate: 16000,
+              numChannels: 1,
+            )
+          : const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000);
+      await _recorder.start(config, path: path);
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _callPhase = CallPhase.error;
-        _callErrorText = kIsWeb
-            ? '浏览器不支持语音识别（试试 Chrome）'
-            : '通话出错了，点挂断重来';
-      });
-    }
-  }
-
-  String _speechErrorCopy(String message) {
-    final lower = message.toLowerCase();
-    final unsupported = lower.contains('not supported') ||
-        lower.contains('not_supported') ||
-        lower.contains('not-supported') ||
-        lower.contains('not available') ||
-        lower.contains('not_available') ||
-        lower.contains('service-not-allowed') ||
-        lower.contains('speech_not_supported');
-    if (kIsWeb && unsupported) {
-      return '浏览器不支持语音识别（试试 Chrome）';
-    }
-    return '通话出错了，点挂断重来';
-  }
-
-  void _onSpeechError(SpeechRecognitionError e) {
-    debugPrint('[feiyu] speech error: ${e.errorMsg} (permanent=${e.permanent})');
-    final msg = e.errorMsg.toLowerCase();
-    final benign = msg.contains('no-speech') ||
-        msg.contains('no_speech') ||
-        msg.contains('no match') ||
-        msg.contains('no_match');
-    if (benign) {
-      if (mounted && _inCall && _callPhase == CallPhase.listening && !_busy) {
-        unawaited(_startListening());
-      }
+      _callFail('录音启动失败：$e');
       return;
     }
-    if (!mounted || !_inCall) return;
+    if (!mounted) return;
+    _callChunkActive = true;
+    _callChunkPath = path;
+    _callTail.reset();
     setState(() {
-      _callPhase = CallPhase.error;
-      _callErrorText = _speechErrorCopy(e.errorMsg);
-      _listening = false;
-      _voiceHint = '';
+      _listening = true;
+      _voiceHint = '在听…说完就送出去';
+    });
+    _callAmp?.cancel();
+    try {
+      _callAmp = _recorder
+          .onAmplitudeChanged(const Duration(milliseconds: 200))
+          .listen((Amplitude a) {
+        if (!_callChunkActive) return;
+        if (_callTail.addAmplitude(a.current)) {
+          unawaited(_callFinishChunk());
+        }
+      });
+    } catch (_) {
+      // 有的平台不给振幅流；那就只靠下面的硬上限。
+    }
+    _callChunkTimer?.cancel();
+    _callChunkTimer = Timer(const Duration(seconds: 20), () {
+      unawaited(_callFinishChunk());
     });
   }
 
-  void _onSpeechStatus(String status) {
-    if (!mounted || !_inCall) return;
-    // The recogniser stops by itself after `pauseFor`. If nothing final was
-    // heard, reopen the mic so the loop keeps going. When a final transcript
-    // arrives the phase is already `thinking`, so this guard stays quiet.
-    if (status == 'done' || status == 'notListening') {
-      if (_callPhase != CallPhase.listening || _busy) return;
-      Future<void>.delayed(const Duration(milliseconds: 250), () {
-        if (!mounted) return;
-        if (_inCall && _callPhase == CallPhase.listening && !_busy) {
-          unawaited(_startListening());
+  /// 切段：停录 → 转写 → 交给同一条回复链路。
+  Future<void> _callFinishChunk() async {
+    if (!_callChunkActive) return;
+    _callChunkActive = false;
+    _callChunkTimer?.cancel();
+    _callChunkTimer = null;
+    final bool heard = _callTail.heardSpeech;
+    await _callAmp?.cancel();
+    _callAmp = null;
+    String? path;
+    try {
+      path = await _recorder.stop();
+    } catch (_) {}
+    path ??= _callChunkPath;
+    _callChunkPath = null;
+    if (!mounted) return;
+    if (!_inCall || _callPhase != CallPhase.listening) {
+      setState(() => _listening = false);
+      if (path != null) await deleteTempFile(path);
+      return;
+    }
+    setState(() => _listening = false);
+    if (path == null) {
+      _restartCallListen();
+      return;
+    }
+    if (!heard) {
+      // 这段里没人说话：扔掉，安静地接着听，不计失败次数。
+      await deleteTempFile(path);
+      _restartCallListen(delay: const Duration(milliseconds: 150));
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _voiceHint = '转写中…');
+    try {
+      final String? text = await _transcribe(_settings!, path);
+      await deleteTempFile(path);
+      final String words = (text ?? '').trim();
+      if (!mounted || !_inCall || _callPhase != CallPhase.listening) return;
+      if (words.isEmpty) {
+        _callFailStreak++;
+        if (_callFailStreak >= 3) {
+          _callFail('连着三次没听清。挂断重来，或者先用按住说话');
+          return;
         }
-      });
+        setState(() => _voiceHint = '没听清，再说一次…');
+        _restartCallListen(delay: const Duration(milliseconds: 250));
+        return;
+      }
+      _callFailStreak = 0;
+      await _handleTranscript(words);
+    } on _ModelMissing {
+      if (mounted) setState(() => _voiceHint = '');
+      await _promptModelDownload();
+      _restartCallListen(delay: const Duration(milliseconds: 400));
+    } on _AsrUnavailable {
+      if (mounted) setState(() => _voiceHint = '');
+      await _handleAsrUnavailable();
+      // 他多半刚切成「本机离线」，下一句照常听。
+      _restartCallListen(delay: const Duration(milliseconds: 400));
+    } catch (e) {
+      _callFailStreak++;
+      if (_callFailStreak >= 3) {
+        _callFail('转写失败：$e');
+        return;
+      }
+      setState(() => _voiceHint = '没听清，再说一次…');
+      _restartCallListen(delay: const Duration(milliseconds: 350));
     }
   }
 
-  Future<void> _startListening() async {
-    if (!_inCall || _busy || !_speechReady) return;
-    if (_callPhase != CallPhase.listening) return;
-    if (_speech.isListening) return;
-    try {
-      await _speech.listen(
-        onResult: (r) {
-          final words = r.recognizedWords.trim();
-          if (r.finalResult && words.isNotEmpty) {
-            unawaited(_handleTranscript(words));
-          }
-        },
-        listenOptions: SpeechListenOptions(
-          listenFor: const Duration(seconds: 60),
-          pauseFor: const Duration(milliseconds: 1200),
-          partialResults: true,
-          localeId: 'zh_CN',
-          cancelOnError: false,
-        ),
-      );
-    } catch (e) {
-      if (!mounted || !_inCall) return;
-      setState(() {
-        _callPhase = CallPhase.error;
-        _callErrorText = _speechErrorCopy('$e');
-      });
-    }
+  void _restartCallListen({Duration delay = Duration.zero}) {
+    if (!_inCall || _callPhase != CallPhase.listening) return;
+    Future<void>.delayed(delay, () {
+      if (!mounted) return;
+      if (_inCall && _callPhase == CallPhase.listening && !_busy) {
+        unawaited(_callListenOnce());
+      }
+    });
   }
 
   Future<void> _handleTranscript(String words) async {
@@ -1550,26 +1635,34 @@ String _workFailReason = '';
     final t = callNext(_callPhase, CallEvent.transcriptReady);
     if (t.phase != CallPhase.thinking) return;
     if (!mounted) return;
-    // Close the mic *before* the request goes out; nothing listens while busy.
+    // 麦已经在切段时停了：说话的时候不会有第二路声音进来。
     setState(() {
       _callPhase = t.phase;
       _input.text = words;
       _listening = false;
       _voiceHint = '';
     });
-    try {
-      await _speech.stop();
-    } catch (_) {}
     await _send();
+  }
+
+  void _callFail(String message) {
+    if (!mounted) return;
+    _callAmp?.cancel();
+    _callAmp = null;
+    _callChunkTimer?.cancel();
+    _callChunkTimer = null;
+    setState(() {
+      _callPhase = CallPhase.error;
+      _callErrorText = message;
+      _listening = false;
+      _voiceHint = '';
+    });
   }
 
   /// Runs after `_runAgent` returns for an in-call turn.
   Future<void> _runCallReply(String reply) async {
     if (!_inCall || _callPhase != CallPhase.thinking) return;
-    // Half-duplex: never speak while the mic is open.
-    try {
-      await _speech.stop();
-    } catch (_) {}
+    // 半双工：说话的时候绝不开麦（录音循环在切段时就已停录）。
     if (!mounted) return;
     final speaking = callNext(_callPhase, CallEvent.replyTextDone);
     if (speaking.phase != CallPhase.speaking) return;
@@ -1584,13 +1677,18 @@ String _workFailReason = '';
     final done = callNext(_callPhase, CallEvent.speechDone);
     if (done.phase != CallPhase.listening) return;
     setState(() => _callPhase = done.phase);
-    await _startListening();
+    await _callListenOnce();
   }
 
   Future<void> _hangup() async {
     final t = callNext(_callPhase, CallEvent.hangup);
+    _callChunkActive = false;
+    _callChunkTimer?.cancel();
+    _callChunkTimer = null;
+    await _callAmp?.cancel();
+    _callAmp = null;
     try {
-      await _speech.stop();
+      await _recorder.stop();
     } catch (_) {}
     try {
       await _tts.stop();
@@ -5708,7 +5806,8 @@ String _workFailReason = '';
         busy: _busy,
         listening: _listening,
         onImage: _imageSheet,
-        onMic: _toggleVoice,
+        onTalkStart: _holdStart,
+        onTalkEnd: _holdEnd,
         onSend: _send,
         onStop: _stop,
         onSubmitted: (_) => _send(),

@@ -43,7 +43,8 @@ void main() {
           busy: busy,
           listening: false,
           onImage: () {},
-          onMic: () {},
+          onTalkStart: () {},
+            onTalkEnd: (_) {},
           onSend: onSend ?? () {},
           onStop: () {},
           onSubmitted: (_) {},
@@ -96,7 +97,7 @@ void main() {
       await tester.pumpWidget(wrap(composer(c, busy: false)));
       await tester.pumpAndSettle();
       expect(find.byTooltip('发送'), findsOneWidget);
-      expect(find.byTooltip('说话'), findsOneWidget);
+      expect(find.byTooltip('按住说话'), findsOneWidget);
       expect(find.byTooltip('停止生成'), findsNothing);
     });
   });

@@ -8,10 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.54.0';
+const String kFeiyuVersion = '0.55.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.55.0',
+    note: '语音改成按住说话：按下去就开始录，松手发送，往上拖再松手＝取消——'
+        '不用按两次了。按下那一刻就开录，不接长按手势那 500 毫秒的等待。'
+        '通话（连续下达指令）重做了：不再依赖系统语音识别（国产 ROM 经常没有中文'
+        '识别服务，表现就是一按就报错），改成录音＋数振幅判断你有没有说完，'
+        '静音 1.2 秒自动断句送出去，说完她接话，接完自动接着听，一轮接一轮。'
+        '识别链路和按住说话完全一样，所以「能按住说话」＝「能打电话」。',
+  ),
   (
     version: '0.54.0',
     note: '手机连电脑上的 DSH：加了 server\\dsh-lan.ps1，一条命令把「绑哪块网卡、'

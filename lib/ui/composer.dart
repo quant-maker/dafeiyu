@@ -15,7 +15,8 @@ class Composer extends StatelessWidget {
     required this.busy,
     required this.listening,
     required this.onImage,
-    required this.onMic,
+    required this.onTalkStart,
+    required this.onTalkEnd,
     required this.onSend,
     required this.onStop,
     required this.onSubmitted,
@@ -34,7 +35,10 @@ class Composer extends StatelessWidget {
   final bool busy;
   final bool listening;
   final VoidCallback onImage;
-  final VoidCallback onMic;
+  /// 按住麦克风开始录音；松手时回调（上滑取消传 true）。
+  /// 微信那套语义：按住说、松手发、往上拖取消。按两次那种交互没人用得顺手。
+  final VoidCallback onTalkStart;
+  final void Function(bool cancelled) onTalkEnd;
   final VoidCallback onSend;
   final VoidCallback onStop;
   final ValueChanged<String>? onSubmitted;
@@ -134,13 +138,10 @@ class Composer extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
                           if (!busy)
-                            GhostIconButton(
-                              icon: listening
-                                  ? Icons.stop_circle_outlined
-                                  : Icons.mic_none,
-                              tooltip: listening ? '停止' : '说话',
-                              color: listening ? AppPalette.primary : null,
-                              onPressed: onMic,
+                            _HoldToTalkButton(
+                              listening: listening,
+                              onStart: onTalkStart,
+                              onEnd: onTalkEnd,
                             ),
                           if (inCall)
                             _HangupButton(onHangup: onHangup)
@@ -159,6 +160,103 @@ class Composer extends StatelessWidget {
                     },
                   ),
                 ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 按住说话：按下开始录，松手发送，往上拖过阈值松手＝取消。
+///
+/// 为什么不用长按手势识别器：`onLongPress` 要等 500ms 才触发，
+/// 手指按下去那半秒的空白正是「按了没反应」的来源。这里用
+/// `onTapDown/onTapUp/onTapCancel` + 拖动位移自己算，
+/// 按下去的瞬间就开始录。
+class _HoldToTalkButton extends StatefulWidget {
+  const _HoldToTalkButton({
+    required this.listening,
+    required this.onStart,
+    required this.onEnd,
+  });
+
+  final bool listening;
+  final VoidCallback onStart;
+  final void Function(bool cancelled) onEnd;
+
+  @override
+  State<_HoldToTalkButton> createState() => _HoldToTalkButtonState();
+}
+
+class _HoldToTalkButtonState extends State<_HoldToTalkButton> {
+  bool _holding = false;
+  bool _cancelling = false;
+
+  /// 手指往上移这么多（逻辑像素）就算「取消」。
+  static const double _cancelDy = -56;
+
+  void _begin() {
+    if (_holding) return;
+    setState(() {
+      _holding = true;
+      _cancelling = false;
+    });
+    widget.onStart();
+  }
+
+  void _update(Offset position) {
+    if (!_holding) return;
+    final bool now = position.dy < _cancelDy;
+    if (now != _cancelling) setState(() => _cancelling = now);
+  }
+
+  void _finish() {
+    if (!_holding) return;
+    final bool cancelled = _cancelling;
+    setState(() {
+      _holding = false;
+      _cancelling = false;
+    });
+    widget.onEnd(cancelled);
+  }
+
+  void _abort() {
+    if (!_holding) return;
+    setState(() {
+      _holding = false;
+      _cancelling = false;
+    });
+    widget.onEnd(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool active = _holding || widget.listening;
+    final Color color = _cancelling
+        ? AppPalette.danger
+        : (active ? AppPalette.primary : AppPalette.text2);
+    return Listener(
+      onPointerDown: (PointerDownEvent _) => _begin(),
+      onPointerMove: (PointerMoveEvent e) => _update(e.localPosition),
+      onPointerUp: (PointerUpEvent _) => _finish(),
+      onPointerCancel: (PointerCancelEvent _) => _abort(),
+      child: Tooltip(
+        message: _holding
+            ? (_cancelling ? '松手取消' : '松手发送，上滑取消')
+            : '按住说话',
+        child: SizedBox(
+          width: 42,
+          height: 42,
+          child: Center(
+            child: AnimatedScale(
+              scale: _holding ? 1.18 : 1,
+              duration: const Duration(milliseconds: 120),
+              child: Icon(
+                _cancelling ? Icons.close_rounded : Icons.mic_none,
+                size: 21,
+                color: color,
               ),
             ),
           ),
