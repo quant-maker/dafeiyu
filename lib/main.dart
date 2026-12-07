@@ -18,6 +18,7 @@ import 'companion/game.dart';
 import 'companion/game_marker.dart';
 import 'companion/builtin_games.dart';
 import 'companion/temp_file.dart';
+import 'companion/translate.dart';
 import 'companion/work_claim.dart';
 import 'companion/chat_queue.dart';
 import 'companion/design_kit.dart';
@@ -265,6 +266,9 @@ class Settings {
   String ttsEngine;
   /// 本机 TTS 的型号：kokoro / zipvoice。系统语音用不到它。
   String ttsLocalModel;
+
+  /// 同声传译的目标语言；空＝关（正常聊天）。
+  String translateTarget;
   int ttsSid;
   double ttsSpeed;
   int proactiveIdleMinutes;
@@ -311,6 +315,7 @@ class Settings {
     this.ttsEnabled = false,
     this.ttsEngine = 'system',
     this.ttsLocalModel = kTtsModelKokoro,
+    this.translateTarget = '',
     this.ttsSid = 47,
     this.ttsSpeed = 1.0,
     this.proactiveIdleMinutes = 8,
@@ -388,6 +393,7 @@ class Settings {
       ttsEnabled: j['ttsEnabled'] as bool? ?? false,
       ttsEngine: pick(j['ttsEngine'] as String?, 'system'),
       ttsLocalModel: normalizeTtsModel(j['ttsLocalModel'] as String?),
+      translateTarget: (j['translateTarget'] ?? '') as String? ?? '',
       ttsSid: (j['ttsSid'] as num?)?.toInt() ?? 47,
       ttsSpeed: (j['ttsSpeed'] as num?)?.toDouble() ?? 1.0,
       proactiveIdleMinutes: (j['proactiveIdleMinutes'] as num?)?.toInt() ?? 8,
@@ -448,6 +454,7 @@ class Settings {
         'ttsEnabled': ttsEnabled,
         'ttsEngine': ttsEngine,
         'ttsLocalModel': ttsLocalModel,
+        'translateTarget': translateTarget,
         'ttsSid': ttsSid,
         'ttsSpeed': ttsSpeed,
         'proactiveIdleMinutes': proactiveIdleMinutes,
@@ -1648,10 +1655,15 @@ String _workFailReason = '';
     // 麦已经在切段时停了：说话的时候不会有第二路声音进来。
     setState(() {
       _callPhase = t.phase;
-      _input.text = words;
       _listening = false;
       _voiceHint = '';
     });
+    final String target = _settings?.translateTarget ?? '';
+    if (translateEnabled(target)) {
+      await _translateTurn(words, target, inCall: true);
+      return;
+    }
+    setState(() => _input.text = words);
     await _send();
   }
 
@@ -1862,11 +1874,16 @@ String _workFailReason = '';
       if (!mounted) return;
       if (text != null && text.trim().isNotEmpty) {
         _gainSkill('voice');
+        final String target = s.translateTarget;
         setState(() {
           _listening = false;
           _voiceHint = '';
-          _input.text = text.trim();
         });
+        if (translateEnabled(target)) {
+          await _translateTurn(text.trim(), target, inCall: false);
+          return;
+        }
+        setState(() => _input.text = text.trim());
         await _send();
       } else {
         setState(() {
@@ -5011,6 +5028,95 @@ String _workFailReason = '';
 
   // ---------------- speech out ----------------
 
+  /// 单次翻译：不开流式、不带工具、温度 0。同传要的是「稳」，不是文采。
+  Future<String> _translateOnce(String text, String target) async {
+    final Settings? s = _settings;
+    if (s == null) return '';
+    final String base =
+        s.baseUrl.endsWith('/') ? s.baseUrl.substring(0, s.baseUrl.length - 1) : s.baseUrl;
+    final client = http.Client();
+    try {
+      final res = await client
+          .post(
+            Uri.parse('$base/chat/completions'),
+            headers: <String, String>{
+              'content-type': 'application/json',
+              'authorization': 'Bearer ${s.apiKey}',
+            },
+            body: jsonEncode(<String, dynamic>{
+              'model': s.model,
+              'stream': false,
+              'temperature': 0,
+              'max_tokens': 800,
+              'messages': <Map<String, String>>[
+                <String, String>{'role': 'system', 'content': translateSystemPrompt(target)},
+                <String, String>{'role': 'user', 'content': text},
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode != 200) {
+        throw Exception('HTTP ${res.statusCode}');
+      }
+      final Map<String, dynamic> j =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final List<dynamic> choices = j['choices'] as List<dynamic>? ?? const <dynamic>[];
+      if (choices.isEmpty) return '';
+      final Map<String, dynamic> msg =
+          (choices.first as Map<String, dynamic>)['message'] as Map<String, dynamic>? ??
+              <String, dynamic>{};
+      return cleanTranslation((msg['content'] as String?) ?? '');
+    } finally {
+      client.close();
+    }
+  }
+
+  /// 一轮同传：原文进，译文出，念出来。
+  /// 聊天里用（inCall=false）会落成两条消息；通话里不写进历史，只念。
+  Future<void> _translateTurn(String text, String target, {required bool inCall}) async {
+    final String src = text.trim();
+    if (src.isEmpty) return;
+    if (mounted) setState(() => _voiceHint = '翻译中…');
+    String out = '';
+    try {
+      out = await _translateOnce(src, target);
+    } catch (e) {
+      debugPrint('[feiyu] translate failed: $e');
+      if (mounted) {
+        setState(() {
+          _voiceHint = '';
+          _error = '这句没翻成：$e';
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _voiceHint = '');
+    final String spoken = out.isEmpty ? '（没听清）' : out;
+    if (!inCall) {
+      setState(() {
+        _messages.add(Message('user', src));
+        _messages.add(Message('assistant', spoken));
+      });
+      unawaited(ChatStore.save(_messages));
+    }
+    if (shouldSpeakTranslation(spoken)) {
+      await _speak(spoken, force: true, awaitCompletion: inCall);
+      _gainSkill('voice');
+    }
+    if (inCall && mounted && _inCall && _callPhase == CallPhase.thinking) {
+      final t = callNext(_callPhase, CallEvent.replyTextDone);
+      if (t.phase == CallPhase.speaking) {
+        setState(() => _callPhase = t.phase);
+        final done = callNext(_callPhase, CallEvent.speechDone);
+        if (done.phase == CallPhase.listening) {
+          setState(() => _callPhase = done.phase);
+          await _callListenOnce();
+        }
+      }
+    }
+  }
+
   /// 按型号取引擎；型号变了就丢掉旧实例。
   Future<LocalTtsImpl> _localTtsFor(String model) async {
     final String kind = normalizeTtsModel(model);
@@ -5919,6 +6025,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late bool _ttsEnabled;
   late String _ttsEngine;
   late String _ttsModel;
+  late String _translateTarget;
   bool _ttsModelsReady = false;
   bool _ttsRefReady = false;
   bool _recordingRef = false;
@@ -5990,6 +6097,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _ttsEnabled = widget.initial.ttsEnabled;
     _ttsEngine = widget.initial.ttsEngine;
     _ttsModel = normalizeTtsModel(widget.initial.ttsLocalModel);
+    _translateTarget = widget.initial.translateTarget;
     _ttsSid = widget.initial.ttsSid;
     _ttsSpeed = widget.initial.ttsSpeed;
     LocalTtsImpl.downloadBytes(model: _ttsModel).then((bytes) {
@@ -6334,6 +6442,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ttsEnabled: _ttsEnabled,
       ttsEngine: _ttsEngine,
       ttsLocalModel: _ttsModel,
+      translateTarget: _translateTarget,
       ttsSid: _ttsSid,
       ttsSpeed: _ttsSpeed,
       provider: _provider,
@@ -7095,6 +7204,30 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ],
               ],
+              const SizedBox(height: 14),
+              SettingsRow(
+                label: '同声传译',
+                description: '开着的时候，按住说话/打电话说出来的话会被翻成目标语言并念出来，'
+                    '不再当聊天发给她',
+                child: DropdownButtonFormField<String>(
+                  key: const ValueKey('settings-translate-target'),
+                  initialValue: _translateTarget,
+                  isExpanded: true,
+                  items: kTranslateTargets.entries
+                      .map((e) => DropdownMenuItem(
+                            value: e.key,
+                            child: Text(e.value, style: AppType.bodySmall),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setState(() => _translateTarget = v ?? ''),
+                ),
+              ),
+              Text(
+                '这条链路全部走本机：本机识别 → 一次翻译请求 → 本机朗读。'
+                '翻译那一步要模型（就是你在用的那个），不额外下载东西。'
+                '熟人之间闲聊建议关掉——开着的时候她不会回话，只当翻译机。',
+                style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
+              ),
               const SizedBox(height: 14),
               const SectionHeader(label: '语音识别'),
               const SizedBox(height: 14),

@@ -8,10 +8,17 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.56.0';
+const String kFeiyuVersion = '0.57.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.57.0',
+    note: '加了同声传译：设置 → 语音 → 同声传译选个目标语言，之后按住说话或打电话'
+        '说出来的话会直接翻成那个语言并念出来——手机上全离线（本机识别 + 一次翻译请求 + '
+        '本机朗读），不额外下载模型。开着的时候她不会回你话，就当翻译机用。'
+        '翻译只输出译文、听不清就说听不清，不编。',
+  ),
   (
     version: '0.56.0',
     note: '本机语音合成多了第二个型号：ZipVoice 克隆（离线、最像人）。'
