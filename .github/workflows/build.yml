@@ -98,6 +98,16 @@ jobs:
           channel: stable
           cache: true
 
+      # flutter_onnxruntime 的 macOS pod 依赖 onnxruntime-c，而它的下载地址
+      # download.onnxruntime.ai 证书主体对不上（curl 60），pod install 必然失败；
+      # GitHub 上也没有对应的 macOS 归档可替代。桌面端的超分反正走 ComfyUI，
+      # 这里把依赖摘掉、实现换成 stub，macOS 包照常出。
+      - name: Drop ONNX Runtime for macOS
+        run: |
+          sed -i '' '/^  flutter_onnxruntime:/d' pubspec.yaml
+          cp lib/image/upscaler_web.dart lib/image/upscaler_io.dart
+          grep -c onnxruntime pubspec.yaml || true
+
       - run: flutter pub get
 
       # The repo ships without a macos/ platform folder; generate it here.

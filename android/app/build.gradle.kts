@@ -24,6 +24,22 @@ android {
         ignoreAssetsPatterns += "*.wasm"
     }
 
+    // onnxruntime-android 的 AAR 里带 4 个 ABI 的 .so，我们只要 arm64。
+    // packaging.jniLibs.excludes 对 AAR 里的原生库不管用（试过：armeabi-v7a
+    // 那份照样进了 APK，多出 15 MB），所以在合并之后自己再裁一刀。
+    // 注意必须删「合并产物」，删源 AAR 会被下一次解包还原。
+    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("NativeLibs") }.configureEach {
+        doLast {
+            val dropAbis = setOf("armeabi-v7a", "x86", "x86_64")
+            outputs.files.files.forEach { root ->
+                if (!root.exists()) return@forEach
+                root.walkTopDown().filter { it.isFile && it.extension == "so" }.forEach { so ->
+                    if (so.parentFile?.name in dropAbis) so.delete()
+                }
+            }
+        }
+    }
+
     packaging {
         jniLibs {
             // ndk.abiFilters alone did not prune the AAR-provided .so files.

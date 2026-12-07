@@ -17,7 +17,7 @@ class UpscaleModel {
   static Future<bool> ready() async => false;
   static Future<int> bytes() async => 0;
   static Future<void> download({void Function(double progress)? onProgress}) async {
-    throw UpscaleException('浏览器里没有端侧超分');
+    throw UpscaleException('这个平台还没接端侧超分');
   }
 
   static Future<void> remove() async {}
@@ -28,6 +28,6 @@ class ImageUpscaler {
     Uint8List bytes, {
     void Function(double progress, int done, int total)? onProgress,
   }) async {
-    throw UpscaleException('浏览器里没有端侧超分，用电脑上的 ComfyUI 那套');
+    throw UpscaleException('这个平台还没接端侧超分，用电脑上的 ComfyUI 那套');
   }
 }
