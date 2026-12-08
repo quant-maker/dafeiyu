@@ -1,0 +1,161 @@
+# AGENTS.md
+
+给接手这个仓库的编码 agent 看的说明书。产品是「苔藓 Moss」——一个装进口袋的 AI 伴侣
+（Dart/Flutter，Android + Web 一套代码）。仓库目录名仍然是 `dafeiyu`，别改名：
+CI、签名、发布脚本、模型下载地址都指着这个名字。
+
+**动手前先知道三件事**：她在手机上是"活的"（有心跳、会主动开口），
+所有数据只在本机，Key 只在设置里手填、从不进仓库。
+
+---
+
+## 1. 环境与命令
+
+工具链不在 PATH 里，全部在 `../tools`（相对于本仓库）：
+
+| 变量 | 值 |
+| --- | --- |
+| `FLUTTER_ROOT` | `C:\Users\xqli\Documents\deepseek-harness\default-workspace\tools\flutter` |
+| `APPDATA` | `…\tools\appdata` |
+| `PUB_CACHE` | `…\tools\pub-cache` |
+| `TMP` / `TEMP` | `…\tools\tmp` |
+| `CI` | `true`（不设的话 flutter 会想开交互式界面） |
+
+```powershell
+$root = 'C:\Users\xqli\Documents\deepseek-harness\default-workspace\tools'
+$env:FLUTTER_ROOT = "$root\flutter"; $env:APPDATA = "$root\appdata"
+$env:PUB_CACHE = "$root\pub-cache"; $env:TMP = "$root\tmp"; $env:TEMP = "$root\tmp"; $env:CI = 'true'
+$dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
+$snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
+
+& $dart $snap analyze --no-pub          # 必须 "No issues found!"
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 565 个用例，约 35 秒
+```
+
+- **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
+- 跑单个文件：`test --no-pub test\settings_nav_test.dart`；`--plain-name '片段'` 只跑一个。
+- 提交前至少跑一次全量。测试挂了不要"顺手改成通过"，先判断是实现错了还是测试预期旧了。
+
+### 本机 Web 预览
+
+```powershell
+tools\build-web.ps1        # 产物 build\web（会顺手剪掉用不到的 sherpa wasm）
+node server\server.mjs     # http://127.0.0.1:8090，同时反代 /v1 和 /toolbox/dsh
+```
+
+`server.mjs` 是本地预览的唯一入口：同源反代解决浏览器 CORS，页面默认 Base URL 取
+`当前 origin + /v1`。端口用 `PORT` 改，静态目录用 `WEB_ROOT` 改。
+
+### 发版
+
+```powershell
+# 1) 改三处版本号（见下）2) 提交 3) 打 tag 4) 推（必须走本机代理）
+Start-Process -FilePath python -ArgumentList '-X','utf8','tmp\gh_proxy.py','8899' -WindowStyle Hidden
+git -c http.proxy=http://127.0.0.1:8899 push https://github.com/quant-maker/moss.git HEAD:main refs/tags/vX.Y.Z
+```
+
+- 推完等 CI：`python tmp\gh_runs.py` 取最新 run id，`python tmp\gh_watch2.py <id>` 盯。
+- **验包**：`python tmp\status_*.py` 看 release 四个资产（macOS / APK / web / onnx），
+  再拆 APK 的 `libapp.so` 核对中文字符串。**中文字符串是 UTF-16LE**，
+  用 `.encode('utf-16-le')` 找；ASCII 的（ValueKey、URL）用 latin-1 找。
+  曾经因为按 UTF-8 搜得到 0 命中，误判成"包是旧的"。
+- APK 体积在版本之间可能几乎一样（`libapp.so` 一直是 8.7 MB 上下），
+  **体积相同不代表是旧包**，要看 sha256 或字符串。
+
+---
+
+## 2. 版本号：三处，别漏
+
+| 位置 | 作用 |
+| --- | --- |
+| `lib/companion/changelog.dart` → `kMossVersion` | App 内关于页、目录首页的版本号 |
+| `lib/companion/changelog.dart` → `kChangeNotes` 顶部加一条 | 她"知道自己这一版被改了什么"的唯一渠道 |
+| `pubspec.yaml` → `version:` | APK 的 versionName/versionCode |
+
+`kChangeNotes` 的写法：**用她自己的口吻讲清"主人会发现什么不一样"**，不要贴 commit log。
+一条 3–6 句，包含为什么这么改。她读不到代码，只读这段。
+
+---
+
+## 3. 代码地图
+
+```
+lib/main.dart          ~9000 行：入口、聊天页、设置页、以及大部分交互编排（改动最集中）
+lib/providers.dart     厂商预设（DeepSeek / Kimi / OpenAI 兼容…）
+lib/ui/                tokens（调色板/字号/间距）、theme、surfaces（SectionCard 等）、各组件
+lib/companion/         changelog、主动搭话引擎、技能账本、人设
+lib/memory/            drift/SQLite 四层记忆、星图（galaxy*.dart）
+lib/voice/             录音、VAD、本机 ASR/TTS（sherpa-onnx）、同声传译
+lib/image/             照片超分（Real-ESRGAN + ONNX Runtime）
+lib/comfy/             ComfyUI 出图、两个工作流
+lib/feeds/             她的足迹、网页搜索、来源留档
+lib/dsh/               指挥台（ACP 桥的客户端）
+lib/diag/              能力探测：vision_probe（画图+问数）、capability（路由决策）、probe_cache
+server/                本地 Web 服务器、DSH 桥、局域网脚本
+tools/                 本机构建脚本（仅 Web）；brand/make_icons.py 是图标生成器
+docs/memory-design.md  记忆系统的设计文档
+```
+
+### 设置页（v0.62.0 之后的形状，改之前先读）
+
+设置页现在是 **目录 + 二级页**，不是一条长滚动：
+
+- `_SettingsPageState._page` 为 `null` 时渲染 `_homeRows()`（五组十行导航），
+  否则只渲染对应的 `if (_page == 'xxx') ...[ ]` 分支。
+- 每个二级页的卡片仍然是一段 `SectionCard(...)`，**内部代码没有改**——
+  加内容就往对应分支里加，别把卡片搬到别处。
+- 保存是**自动的**：`_persist()` 在换页、回目录、离开设置时都写盘。
+  没有"保存"按钮，也别加回来。
+- `focusComfy` / `focusToolbox` 进来时要落到 `tools` 页（`initState` 里设 `_page`）。
+- 新增一页要动四处：`_pageTitles`、`_homeRows()` 里一行 `_NavRow`、
+  `if (_page == 'xxx') ...[ ]` 分支、以及 `test/settings_nav_test.dart`。
+
+### 看图链路（v0.60–0.61 的产物，别退化）
+
+- 发图前先算路由：`planImage()`（`lib/diag/capability.dart`）按探测结论决定走
+  看图模型 / 对话模型 / 干脆不发。结论存本机（`ProbeCache`，一周有效）。
+- 「能看图吗」是**真发一张图问几个圆**，不是查文档：`probeVision()`。
+- 探测结论在设置页写盘；聊天页持有内存副本，**从设置页回来必须 `invalidate()`**，
+  否则"刚测完说看不见"不生效（v0.61.1 的 bug）。
+- 带图请求被 400/415/422 顶回来时，要翻译成「这个模型不收图片」，不能甩 HTTP 码。
+
+---
+
+## 4. 不变量（别自己发挥）
+
+- **图标**：`H 叶序莲座` 已经定稿（`tools/brand/make_icons.py` 生成，4096→1024）。
+  没有明确要求不要重画、不要"优化"。
+- **调色板与排版**：只用 `lib/ui/tokens.dart` 里的常量，不新增硬编码颜色。
+  深色底、大量留白、不要卡通/插画味的标记。
+- **数据只在本机**：Key、对话、记忆、探测结论都不能上报任何服务器；
+  联网只发生在用户自己的模型接口、搜索、ComfyUI。
+- **`lib/main.dart` 里 Key 必须是占位符 `__MOSS_KEY__`**（CI 注入）。
+- 记忆的"等级"是假的，技能等级才是真账——别在文案里给她编等级。
+
+---
+
+## 5. 写测试的坑（都是踩过的）
+
+- **中文响应体**：`http.Response('中文', 200)` 会抛
+  `Invalid argument (string): Contains invalid characters.`，
+  必须 `http.Response.bytes(utf8.encode(json), 200, headers: {'content-type': 'application/json; charset=utf-8'})`。
+- **finder 别用可见文案**：卡片标题和里面的字段常同名（"模型"），
+  `find.widgetWithText(SectionCard, '模型')` 会匹配到两个。用 `ValueKey`
+  （`settings-section-*`、`settings-open-*`、`settings-back-home`…）。
+- **SharedPreferences**：自动保存类的断言要 `SharedPreferences.setMockInitialValues({})`，
+  写完再去 `getString('moss.settings.v3')` 解析核对。
+- 设置页默认在目录首页；要测二级页先 `tap(ValueKey('settings-open-xxx'))`。
+- 涉及真实网络的测试一律不要写（测试环境 HTTP 一律 400）。
+
+## 6. 这台机器上的工具坑
+
+- Python 是 3.8（Anaconda）：`Path.write_text(..., newline=...)` 不支持，
+  用 `open(p, 'w', encoding='utf-8', newline='\n').write(s)`。
+- PowerShell **不支持** `python - <<'PY'` 这种 heredoc；多行 `python -c "…"` 里的引号
+  也容易炸。**写 `.py` 文件再跑**，别硬塞一行。
+- 中文在 PowerShell 管道里会乱码：设 `$env:PYTHONIOENCODING='utf-8'`，
+  读文件用 `Get-Content -Encoding utf8`。
+- 推 GitHub 必须走代理 `127.0.0.1:8899`（`tmp/gh_proxy.py`），否则超时。
+  `git push` 返回 exit code 1 但打印 `HEAD -> main` 就是成功（stderr 的锅）。
+- 大文件改动用脚本做（行区间替换），改完**立刻回读拼接处**：
+  `main.dart` 里括号层级错一层，`analyze` 会报出二十行外的假错误。
