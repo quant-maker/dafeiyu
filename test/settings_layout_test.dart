@@ -8,6 +8,17 @@ import 'package:flutter_test/flutter_test.dart';
 /// These tests lock in the new rule: entries that fit share a row on wide
 /// screens, and everything still stacks on a phone-sized surface.
 void main() {
+  /// 设置页现在先给一个目录，「记忆与会话」在二级页里——先点进去。
+  Future<void> openMemory(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('settings-open-memory')));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(SectionCard, '记忆与会话'),
+      findsOneWidget,
+      reason: '应该已经进到二级页',
+    );
+  }
+
   Future<void> pumpSettings(WidgetTester tester, Size size) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -28,6 +39,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpSettings(tester, const Size(1280, 8000));
+    await openMemory(tester);
 
     final Rect galaxy = tester.getRect(
       find.byKey(const ValueKey('settings-open-galaxy')),
@@ -45,6 +57,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpSettings(tester, const Size(390, 4000));
+    await openMemory(tester);
 
     final Rect galaxy = tester.getRect(
       find.byKey(const ValueKey('settings-open-galaxy')),

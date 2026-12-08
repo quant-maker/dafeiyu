@@ -6238,8 +6238,197 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _videoKey;
   late final TextEditingController _videoModel;
 
+  /// 当前在哪个二级页；null = 目录首页。
+  String? _page;
+
   /// 探测结论的本地缓存（设置页测完就写，聊天页发图前读）。
   late final ProbeCache _probeCache = ProbeCache(PrefsProbeStore());
+
+  static const Map<String, String> _pageTitles = <String, String>{
+    'model': '模型与密钥',
+    'self': '头像与人设',
+    'voice': '声音',
+    'vision': '看图与视频',
+    'memory': '记忆与会话',
+    'skills': '他的技能',
+    'scene': '场景',
+    'tools': '画画与上网',
+    'diag': '能力诊断',
+    'about': '关于与更新',
+  };
+
+  String get _pageTitle => _pageTitles[_page] ?? '设置';
+
+  // ---------------- 目录首页 ----------------
+
+  /// 首页的每一行都带「现在是什么」，扫一眼就知道配置长什么样。
+  List<Widget> _homeRows() {
+    String modelLine() {
+      final m = _model.text.trim();
+      final name = providerById(_provider).name;
+      return m.isEmpty ? '$name · 没填模型' : '$name · $m';
+    }
+
+    String voiceLine() {
+      final parts = <String>[
+        _ttsEnabled ? '会念' : '不念',
+        _asrPreset == 'local' ? '本机识别' : '在线识别',
+      ];
+      return parts.join(' · ');
+    }
+
+    String seeLine() {
+      final v = _visionEnabled && _visionBase.text.trim().isNotEmpty;
+      return '看图${v ? '开' : '关'} · 视频${_videoEnabled ? '开' : '关'}';
+    }
+
+    String toolsLine() {
+      final comfy = _comfyUrl.text.trim().isEmpty ? '未填' : '已填';
+      return 'ComfyUI $comfy · 搜索${_searchProvider.isEmpty ? '未选' : _searchProvider}';
+    }
+
+    String selfLine() =>
+        (_avatar == null || _avatar!.isEmpty) ? '默认头像' : '自定义头像';
+
+    Widget group(String title, List<Widget> rows) {
+      final spaced = <Widget>[];
+      for (var i = 0; i < rows.length; i++) {
+        spaced.add(rows[i]);
+        if (i != rows.length - 1) spaced.add(const Divider(height: 1));
+      }
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.m),
+        child: SectionCard(title: title, children: spaced),
+      );
+    }
+
+    return <Widget>[
+      SectionCard(
+        key: const ValueKey('settings-home-summary'),
+        title: '苔藓 Moss',
+        subtitle: kMossVersion == '' ? null : '版本 $kMossVersion',
+        children: <Widget>[
+          Text(
+            '设置都按「改完就存」来：进二级页、退回目录、离开设置，都会自动保存。',
+            style: AppType.caption.copyWith(color: AppPalette.text3),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      group('账号', <Widget>[
+        _NavRow(
+          key: const ValueKey('settings-open-model'),
+          icon: Icons.memory_outlined,
+          label: '模型与密钥',
+          value: modelLine(),
+          onTap: () => _openPage('model'),
+        ),
+      ]),
+      group('他能做什么', <Widget>[
+        _NavRow(
+          key: const ValueKey('settings-open-voice'),
+          icon: Icons.graphic_eq,
+          label: '声音',
+          value: voiceLine(),
+          onTap: () => _openPage('voice'),
+        ),
+        _NavRow(
+          key: const ValueKey('settings-open-vision'),
+          icon: Icons.visibility_outlined,
+          label: '看图与视频',
+          value: seeLine(),
+          onTap: () => _openPage('vision'),
+        ),
+        _NavRow(
+          key: const ValueKey('settings-open-tools'),
+          icon: Icons.brush_outlined,
+          label: '画画与上网',
+          value: toolsLine(),
+          onTap: () => _openPage('tools'),
+        ),
+        _NavRow(
+          key: const ValueKey('settings-open-skills'),
+          icon: Icons.auto_awesome_motion_outlined,
+          label: '他的技能',
+          value: '看看他会什么、哪项关着',
+          onTap: () => _openPage('skills'),
+        ),
+      ]),
+      group('他是谁', <Widget>[
+        _NavRow(
+          key: const ValueKey('settings-open-self'),
+          icon: Icons.person_outline,
+          label: '头像与人设',
+          value: selfLine(),
+          onTap: () => _openPage('self'),
+        ),
+        _NavRow(
+          key: const ValueKey('settings-open-scene'),
+          icon: Icons.chair_outlined,
+          label: '场景',
+          value: _sceneEnabled ? '房间开着' : '房间关着',
+          onTap: () => _openPage('scene'),
+        ),
+      ]),
+      group('相处', <Widget>[
+        _NavRow(
+          key: const ValueKey('settings-open-memory'),
+          icon: Icons.spa_outlined,
+          label: '记忆与会话',
+          value: widget.memory == null ? '没接上记忆库' : '星图、体检、主动开口',
+          onTap: () => _openPage('memory'),
+        ),
+      ]),
+      group('其它', <Widget>[
+        _NavRow(
+          key: const ValueKey('settings-open-diag'),
+          icon: Icons.science_outlined,
+          label: '能力诊断',
+          value: '测一测这个模型到底看不看得见图',
+          onTap: () => _openPage('diag'),
+        ),
+        _NavRow(
+          key: const ValueKey('settings-open-about'),
+          icon: Icons.info_outline,
+          label: '关于与更新',
+          value: kMossVersion,
+          onTap: () => _openPage('about'),
+        ),
+      ]),
+    ];
+  }
+
+
+  /// 换页前先把当前这页存下来——这就是「自动保存」：
+  /// 不用记着点保存，离开就等于保存。
+  Future<void> _persist() async {
+    try {
+      await _collect().save();
+    } catch (e) {
+      debugPrint('[moss] settings autosave failed: $e');
+    }
+  }
+
+  void _openPage(String id) {
+    if (_page == id) return;
+    unawaited(_persist());
+    setState(() => _page = id);
+    if (_scrollCtl.hasClients) _scrollCtl.jumpTo(0);
+  }
+
+  void _backToHome() {
+    unawaited(_persist());
+    setState(() => _page = null);
+    if (_scrollCtl.hasClients) _scrollCtl.jumpTo(0);
+  }
+
+  Future<void> _forgetProbes() async {
+    await _probeCache.clear();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(const SnackBar(content: Text('测过的结论都清掉了，下次发图前重新测')));
+  }
 
   Future<void> _recordProbe({
     required String baseUrl,
@@ -6337,6 +6526,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _avatar = widget.initial.avatar;
     _userAvatar = widget.initial.userAvatar;
     if (widget.initial.apiKey.trim().isNotEmpty) _loadModels();
+    // 从画图页/指挥台点进来的，直接落到「画画与上网」，不用再找。
+    if (widget.focusComfy || widget.focusToolbox) _page = 'tools';
     if (widget.focusComfy) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToComfy());
     }
@@ -6718,13 +6909,6 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) setState(() => _tryingInitiative = false);
     }
   }
-
-  /// Persists the current form without leaving the page — used by controls
-  /// that should take effect immediately (e.g. picking an avatar).
-  Future<void> _persist() async {
-    await _collect().save();
-  }
-
   Future<void> _pickAvatar() async {
     try {
       final file = await ImagePicker().pickImage(
@@ -7042,31 +7226,53 @@ class _SettingsPageState extends State<SettingsPage> {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
+        // 系统返回手势：在二级页先回目录，在目录才真的退出。
+        if (_page != null) {
+          _backToHome();
+          return;
+        }
         _save();
       },
       child: Scaffold(
       backgroundColor: AppPalette.ink,
       appBar: AppBar(
-        title: const Text('设置'),
+        leading: _page == null
+            ? null
+            : IconButton(
+                key: const ValueKey('settings-back-home'),
+                icon: const Icon(Icons.arrow_back),
+                tooltip: '回到设置目录',
+                onPressed: _backToHome,
+              ),
+        title: Text(_pageTitle),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(onPressed: _save, child: const Text('保存')),
+            padding: const EdgeInsets.only(right: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(Icons.cloud_done_outlined, size: 15, color: AppPalette.text3),
+                const SizedBox(width: 6),
+                Text('自动保存', style: AppType.caption.copyWith(color: AppPalette.text3)),
+              ],
+            ),
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: SingleChildScrollView(
-            controller: _scrollCtl,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+      body: SingleChildScrollView(
+        controller: _scrollCtl,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_page == null) ..._homeRows() else ...[
+                  if (_page == 'model') ...[
           SectionCard(
             key: const ValueKey('settings-section-model'),
-            title: '模型',
+            title: '接口',
             children: <Widget>[
               SettingsRow(
                 label: '厂商',
@@ -7193,6 +7399,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 16),
+                  ],
+                  if (_page == 'self') ...[
           SectionCard(
             key: const ValueKey('settings-section-avatar'),
             title: '头像',
@@ -7262,11 +7470,12 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 16),
+                  ],
+                  if (_page == 'voice') ...[
           SectionCard(
             key: const ValueKey('settings-section-voice'),
-            title: '语音',
+            title: '声音',
             children: <Widget>[
-              const SectionHeader(label: '语音朗读'),
               const SizedBox(height: 14),
               _SettingsSwitch(
                 title: '语音朗读',
@@ -7536,6 +7745,14 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ],
+            ],
+          ),
+                  ],
+                  if (_page == 'vision') ...[
+          SectionCard(
+            key: const ValueKey('settings-section-vision'),
+            title: '看图与视频',
+            children: <Widget>[
               const SizedBox(height: 14),
               const SectionHeader(label: '看图模型'),
               const SizedBox(height: 14),
@@ -7677,6 +7894,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 16),
+                  ],
+                  if (_page == 'memory') ...[
           SectionCard(
             key: const ValueKey('settings-section-memory'),
             title: '记忆与会话',
@@ -7971,6 +8190,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 16),
+                  ],
+                  if (_page == 'skills') ...[
           SectionCard(
             key: const ValueKey('settings-section-skills'),
             title: '他的技能',
@@ -8022,6 +8243,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 16),
+                  ],
+                  if (_page == 'scene') ...[
           SectionCard(
             key: const ValueKey('settings-section-scene'),
             title: '场景',
@@ -8082,6 +8305,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 16),
+                  ],
+                  if (_page == 'tools') ...[
           SectionCard(
             key: _comfySectionKey,
             title: 'ComfyUI',
@@ -8380,6 +8605,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 16),
+                  ],
+                  if (_page == 'about') ...[
           SectionCard(
             key: const ValueKey('settings-section-about'),
             title: '关于',
@@ -8404,11 +8631,71 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: AppType.caption.copyWith(color: AppPalette.text3),
               ),
               const SizedBox(height: 8),
-              Text('0.8.0+8', style: AppType.caption.copyWith(color: AppPalette.text3)),
+              Text('苔藓 Moss $kMossVersion', style: AppType.caption.copyWith(color: AppPalette.text3)),
             ],
           ),
+                  ],
+                  if (_page == 'diag') ...[
+          SectionCard(
+            key: const ValueKey('settings-section-diag'),
+            title: '能力诊断',
+            children: <Widget>[
+              Text(
+                '接口不会告诉你这个模型有没有视觉，只能真发一张图试。'
+                '测完结论记在本机，一周内有效；发图前按它决定走哪条链路。',
+                style: AppType.caption.copyWith(color: AppPalette.text3),
+              ),
+              const SizedBox(height: 16),
+              VisionProbeTile(
+                key: const ValueKey('settings-probe-diag-chat'),
+                title: '对话模型',
+                subtitle: '平时聊天用的那个，测它自己看不看得见图',
+                resolve: () => (
+                  baseUrl: _base.text.trim(),
+                  apiKey: _key.text.trim(),
+                  model: _model.text.trim(),
+                ),
+                onReport: (report) => _recordProbe(
+                  baseUrl: _base.text.trim(),
+                  model: _model.text.trim(),
+                  report: report,
+                ),
+              ),
+              const SizedBox(height: 18),
+              VisionProbeTile(
+                key: const ValueKey('settings-probe-diag-vision'),
+                title: '看图模型',
+                subtitle: '发图时切过去那个；没配就测不了',
+                resolve: () => (
+                  baseUrl: _visionBase.text.trim(),
+                  apiKey: _visionKey.text.trim().isEmpty
+                      ? _key.text.trim()
+                      : _visionKey.text.trim(),
+                  model: _visionModel.text.trim(),
+                ),
+                onReport: (report) => _recordProbe(
+                  baseUrl: _visionBase.text.trim(),
+                  model: _visionModel.text.trim(),
+                  report: report,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('settings-forget-probes'),
+                  onPressed: _forgetProbes,
+                  icon: const Icon(Icons.delete_outline, size: 16),
+                  label: const Text('忘掉测过的结论'),
+                ),
+              ),
             ],
           ),
+          const SizedBox(height: 16),
+                  ],
+                ],
+            ],
+            ),
           ),
         ),
       ),
@@ -8713,6 +9000,54 @@ class _SettingsSwitch extends StatelessWidget {
         ),
         Switch(value: value, onChanged: onChanged),
       ],
+    );
+  }
+}
+
+/// 目录首页的一行：左边名字，右边当前值，点进去改。
+class _NavRow extends StatelessWidget {
+  const _NavRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadii.m),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        child: Row(
+          children: <Widget>[
+            if (icon != null) ...<Widget>[
+              Icon(icon, size: 18, color: AppPalette.text3),
+              const SizedBox(width: 10),
+            ],
+            Text(label, style: AppType.body),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                value,
+                style: AppType.caption.copyWith(color: AppPalette.text3),
+                textAlign: TextAlign.right,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right, size: 18, color: AppPalette.text4),
+          ],
+        ),
+      ),
     );
   }
 }
