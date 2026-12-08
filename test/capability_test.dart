@@ -148,6 +148,21 @@ void main() {
       expect(await cache.verdictFor('a|m'), ProbeVerdict.unknown);
     });
 
+    test('设置页刚写的新结论，invalidate 之后聊天页马上能看到', () async {
+      final store = MemoryProbeStore();
+      final chatSide = ProbeCache(store); // 聊天页手里的实例
+      final settingsSide = ProbeCache(store); // 设置页测完写盘
+
+      expect(await chatSide.verdictFor('a|m'), ProbeVerdict.unknown);
+
+      await settingsSide.record('a|m', ProbeVerdict.blind);
+      // 没清内存副本之前，聊天页仍然看到旧结论（这正是要修的 bug）
+      expect(await chatSide.verdictFor('a|m'), ProbeVerdict.unknown);
+
+      chatSide.invalidate();
+      expect(await chatSide.verdictFor('a|m'), ProbeVerdict.blind);
+    });
+
     test('lookup() 给的函数能直接喂给 planImage', () async {
       final vision = ep('看图模型', model: 'vl');
       final chat = ep('对话模型', model: 'chat');

@@ -86,6 +86,14 @@ class ProbeCache {
     await _store.write(raw);
   }
 
+  /// 扔掉内存里的副本，下次查询重新读盘。
+  ///
+  /// 设置页测完会写盘，但聊天页手里的 [ProbeCache] 还留着旧结论——
+  /// 从设置页回来必须清一次，否则刚测出的「看不见」不生效。
+  void invalidate() {
+    _mem = null;
+  }
+
   /// 清空（设置页「忘记这些结论」用）。
   Future<void> clear() async {
     _mem = <String, ProbeEntry>{};

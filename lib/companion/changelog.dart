@@ -8,10 +8,17 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.61.0';
+const String kMossVersion = '0.61.1';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.61.1',
+    note: '修 0.61.0 的一个毛病：在设置里刚测完「看不见」，回到聊天页发图还是不吭声。'
+        '原因是聊天页把探测结论读进内存后就一直用那份旧账，设置页写盘它不知道。'
+        '现在从设置页回来就把内存副本丢掉，下一张图立刻按新结论走。'
+        '结论过期这件事也一并说清楚：一周内的才算数，过期就当没测过。',
+  ),
   (
     version: '0.61.0',
     note: '看图、视频现在各有各的模型，可以只配一个，也可以都不配。'

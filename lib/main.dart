@@ -1458,6 +1458,8 @@ String _workFailReason = '';
     );
     if (s != null) {
       await s.save();
+      // 设置页可能刚测完能力，缓存里的旧结论立刻作废。
+      _probeCache.invalidate();
       setState(() => _settings = s);
       // Re-arm the single-shot presence check so toggling "主动开口" on takes
       // effect immediately instead of waiting for the next outgoing message.
