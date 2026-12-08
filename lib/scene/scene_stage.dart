@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -29,6 +30,12 @@ class SceneStage extends StatefulWidget {
   /// Chosen room picture path (empty = auto-detect).
   final String image;
 
+  /// 运行时生成的背景（ComfyUI 出的图 / 他挑的图）。有它就用它，忽略 [image]。
+  ///
+  /// 走内存而不是文件：Web 上没有可写的文件系统，写两套路径不如让调用方
+  /// 存 base64 进设置，画面这边只管解码。
+  final Uint8List? imageBytes;
+
   const SceneStage({
     super.key,
     required this.mood,
@@ -36,6 +43,7 @@ class SceneStage extends StatefulWidget {
     this.enabled = true,
     this.dim = .25,
     this.image = '',
+    this.imageBytes,
   });
 
   @override
@@ -52,7 +60,10 @@ class _SceneStageState extends State<SceneStage> with TickerProviderStateMixin {
   late final AnimationController _fade;
   late final AnimationController _light;
 
+  /// 默认房间：手绘的雨夜玻璃。老的那张（room.webp）还在包里，
+  /// 只是排在后面——想换回去在设置里挑。
   static const _imageCandidates = [
+    'assets/scene/room-glass.webp',
     'assets/scene/room.webp',
     'assets/scene/room.jpg',
     'assets/scene/room.png',
@@ -77,6 +88,10 @@ class _SceneStageState extends State<SceneStage> with TickerProviderStateMixin {
   }
 
   Future<void> _detectRoomImage() async {
+    if (widget.imageBytes != null) {
+      if (mounted) setState(() => _roomImage = '');
+      return;
+    }
     if (widget.image.isNotEmpty) {
       try {
         await rootBundle.load(widget.image);
@@ -118,7 +133,8 @@ class _SceneStageState extends State<SceneStage> with TickerProviderStateMixin {
   void didUpdateWidget(covariant SceneStage oldWidget) {
     super.didUpdateWidget(oldWidget);
     // The picker can change which picture is used while the stage is alive.
-    if (oldWidget.image != widget.image) {
+    if (oldWidget.image != widget.image ||
+        !identical(oldWidget.imageBytes, widget.imageBytes)) {
       _roomImage = null;
       _detectRoomImage();
     }
@@ -174,6 +190,22 @@ class _SceneStageState extends State<SceneStage> with TickerProviderStateMixin {
 
   Widget _background() {
     if (_available['room'] == true) return _video('room');
+    final bytes = widget.imageBytes;
+    if (bytes != null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          const ColoredBox(color: Color(0xFF0B0E10)),
+          Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, __, ___) => CustomPaint(painter: _RoomPainter(breathe: _breathe)),
+          ),
+        ],
+      );
+    }
     final image = _roomImage;
     return Stack(
       fit: StackFit.expand,

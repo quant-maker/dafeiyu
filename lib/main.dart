@@ -87,6 +87,7 @@ import 'ui/layout.dart';
 import 'ui/message_list.dart';
 import 'ui/selection_bar.dart';
 import 'ui/overlays.dart';
+import 'ui/media_save.dart';
 import 'ui/scrim.dart';
 import 'ui/surfaces.dart';
 import 'ui/theme.dart';
@@ -273,6 +274,13 @@ class Settings {
   bool sceneEnabled;
   double sceneDim;
   String sceneImage;
+
+  /// 运行时生成的背景（ComfyUI 出图 / 他挑的图），base64。空 = 用 [sceneImage]。
+  ///
+  /// 为什么存进设置而不是写到文件：Web 上没有可写的文件系统，桌面和手机又有
+  /// 各自的目录约定。一张 1080×2340 的 webp 大约 190KB，编成 base64 再进设置
+  /// 是能接受的，而且备份/迁移天然跟着设置走。
+  String sceneImageData;
   String comfyUrl;
 
   /// 电脑上的工具箱（server.mjs 的 /toolbox/dsh）。空 = 没配，他也不能把活交过去。
@@ -341,6 +349,7 @@ class Settings {
     this.sceneEnabled = true,
     this.sceneDim = .42,
     this.sceneImage = '',
+    this.sceneImageData = '',
     this.comfyUrl = 'http://192.168.1.10:8188',
     this.toolboxUrl = '',
     this.toolboxToken = '',
@@ -423,6 +432,7 @@ class Settings {
       sceneEnabled: j['sceneEnabled'] as bool? ?? true,
       sceneDim: (j['sceneDim'] as num?)?.toDouble() ?? .42,
       sceneImage: (j['sceneImage'] ?? '') as String? ?? '',
+      sceneImageData: (j['sceneImageData'] ?? '') as String? ?? '',
       comfyUrl: pick(j['comfyUrl'] as String?, 'http://192.168.1.10:8188'),
       toolboxUrl: (j['toolboxUrl'] ?? '') as String? ?? '',
       toolboxToken: (j['toolboxToken'] ?? '') as String? ?? '',
@@ -501,6 +511,7 @@ class Settings {
         'sceneEnabled': sceneEnabled,
         'sceneDim': sceneDim,
         'sceneImage': sceneImage,
+        'sceneImageData': sceneImageData,
         'comfyUrl': comfyUrl,
         'toolboxUrl': toolboxUrl,
       'dshWebUrl': dshWebUrl,
@@ -5847,6 +5858,23 @@ String _workFailReason = '';
     }
   }
 
+  Uint8List? _sceneCache;
+  String _sceneCacheKey = '';
+
+  /// 生成出来的背景（base64）解一次、按内容缓存，别每帧重解 200KB。
+  Uint8List? get _sceneImageBytes {
+    final String data = _settings?.sceneImageData ?? '';
+    if (data.isEmpty) return null;
+    if (data == _sceneCacheKey) return _sceneCache;
+    try {
+      _sceneCache = base64Decode(data);
+    } catch (_) {
+      _sceneCache = null;
+    }
+    _sceneCacheKey = data;
+    return _sceneCache;
+  }
+
   // ---------------- UI ----------------
 
   @override
@@ -5860,6 +5888,7 @@ String _workFailReason = '';
       enabled: _settings?.sceneEnabled ?? true,
       dim: _settings?.sceneDim ?? .42,
       image: _settings?.sceneImage ?? '',
+      imageBytes: _sceneImageBytes,
       mood: _mood,
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -6230,6 +6259,10 @@ class _SettingsPageState extends State<SettingsPage> {
   late bool _sceneEnabled;
   late double _sceneDim;
   late String _sceneImage;
+  late String _sceneImageData;
+  late final TextEditingController _scenePrompt;
+  String _sceneStatus = '';
+  bool _sceneBusy = false;
   late bool _ttsEnabled;
   late String _ttsEngine;
   late String _ttsModel;
@@ -6610,6 +6643,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _sceneEnabled = widget.initial.sceneEnabled;
     _sceneDim = widget.initial.sceneDim;
     _sceneImage = widget.initial.sceneImage;
+    _sceneImageData = widget.initial.sceneImageData;
+    _scenePrompt = TextEditingController();
     _ttsEnabled = widget.initial.ttsEnabled;
     _ttsEngine = widget.initial.ttsEngine;
     _ttsModel = normalizeTtsModel(widget.initial.ttsLocalModel);
@@ -6711,6 +6746,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _videoBase.dispose();
     _videoKey.dispose();
     _videoModel.dispose();
+    _scenePrompt.dispose();
     _comfyUrl.dispose();
     _toolboxUrl.dispose();
     _dshWebUrl.dispose();
@@ -6741,8 +6777,156 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _sceneLabel(String path) {
     final name = path.split('/').last.replaceAll('.webp', '');
-    if (name == 'room') return '房间（默认）';
+    if (name == 'room') return '房间（老的那张）';
+    if (name == 'room-glass') return '雨夜 · 玻璃（默认）';
     return name.replaceFirst('room-', '房间·');
+  }
+
+  /// 场景卡片的缩略图：有生成的就看生成的，没有就看挑的那张。
+  Widget _scenePreviewThumb() {
+    final String data = _sceneImageData;
+    if (data.isNotEmpty) {
+      try {
+        return Image.memory(
+          base64Decode(data),
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF0B0E10)),
+        );
+      } catch (_) {
+        // 坏数据就当没有
+      }
+    }
+    final String path = _sceneImage.isNotEmpty ? _sceneImage : 'assets/scene/room-glass.webp';
+    return Image.asset(
+      path,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF0B0E10)),
+    );
+  }
+
+  /// 把当前背景存下来（生成的解码，自带的从包里读）。
+  Future<void> _downloadSceneBackground() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final Uint8List bytes = _sceneImageData.isNotEmpty
+          ? base64Decode(_sceneImageData)
+          : (await rootBundle.load(
+              _sceneImage.isNotEmpty ? _sceneImage : 'assets/scene/room-glass.webp',
+            ))
+              .buffer
+              .asUint8List();
+      final String? where = await saveMediaBytes(bytes, ext: 'webp');
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(where ?? '已保存')));
+    } catch (e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('保存失败：$e')));
+    }
+  }
+
+  /// 让 ComfyUI 画一张背景，画好直接铺上去。
+  ///
+  /// 工作流用设置里那份；没配就按它真实的 checkpoint 拼一个默认的 txt2img。
+  /// 中文提示词先翻成英文——SD 的文本编码器只认英文，中文进去出来是一团灰。
+  Future<void> _generateSceneBackground() async {
+    if (_sceneBusy) return;
+    final String prompt = _scenePrompt.text.trim();
+    if (prompt.isEmpty) {
+      setState(() => _sceneStatus = '先写一句要什么画面');
+      return;
+    }
+    setState(() {
+      _sceneBusy = true;
+      _sceneStatus = '连 ComfyUI…';
+    });
+    try {
+      final String url = _comfyUrl.text.trim().isEmpty ? 'http://192.168.1.10:8188' : _comfyUrl.text.trim();
+      final ComfyClient client = ComfyClient.resolved(url, web: kIsWeb);
+      if (!await client.ping()) {
+        throw StateError('连不上 $url，看看电脑上的 ComfyUI 开没开');
+      }
+      Map<String, dynamic> wf;
+      final String configured = _comfyWorkflow.text.trim();
+      if (configured.isNotEmpty) {
+        wf = jsonDecode(configured) as Map<String, dynamic>;
+      } else {
+        final List<String> ckpts = await client.checkpoints();
+        if (ckpts.isEmpty) throw StateError('ComfyUI 里一个模型都没有');
+        wf = defaultTxt2Img(ckpts.first, size: 1024);
+      }
+      if (mounted) setState(() => _sceneStatus = '翻成英文…');
+      final String promptEn = await _sceneTranslator.english(prompt);
+      if (mounted) setState(() => _sceneStatus = '正在画…');
+      final Map<String, dynamic> patched = patchWorkflow(
+        wf,
+        prompt: promptEn,
+        negative: 'text, watermark, logo, people, cartoon, illustration',
+        seed: DateTime.now().millisecondsSinceEpoch % 1000000007,
+      );
+      final String id = await client.submit(patched);
+      final List<Uint8List> images = await client.waitForImages(
+        id,
+        timeout: const Duration(minutes: 10),
+        onTick: (Duration elapsed) {
+          if (mounted) setState(() => _sceneStatus = '正在画… ${elapsed.inSeconds}s');
+        },
+      );
+      if (images.isEmpty) throw StateError('这次没出图');
+      setState(() {
+        _sceneImageData = base64Encode(images.first);
+        _sceneImage = '';
+        _sceneStatus = '画好了，已经铺上去';
+      });
+      unawaited(_persist());
+    } catch (e) {
+      if (mounted) setState(() => _sceneStatus = '没成：$e');
+    } finally {
+      if (mounted) setState(() => _sceneBusy = false);
+    }
+  }
+
+  late final ImagePromptTranslator _sceneTranslator =
+      ImagePromptTranslator(translate: _translateScenePrompt);
+
+  Future<String> _translateScenePrompt(String text) async {
+    final String base = _base.text.trim();
+    final String key = _key.text.trim();
+    final String model = _model.text.trim();
+    if (base.isEmpty || key.isEmpty) return text;
+    final String url = base.endsWith('/') ? '${base}chat/completions' : '$base/chat/completions';
+    try {
+      final http.Response res = await http
+          .post(
+            Uri.parse(url),
+            headers: {'content-type': 'application/json', 'authorization': 'Bearer $key'},
+            body: jsonEncode({
+              'model': model,
+              'stream': false,
+              'max_tokens': 120,
+              'messages': [
+                {
+                  'role': 'user',
+                  'content': '把下面的画面描述写成一句简短、具体的英文 Stable Diffusion 提示词：'
+                      '主体、场景、光线、风格写到就行，不超过 25 个词；'
+                      '不要解释、不要引号、只输出这一句英文。\n\n$text',
+                },
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 45));
+      if (res.statusCode != 200) return text;
+      final Map<String, dynamic> j = jsonDecode(res.body) as Map<String, dynamic>;
+      final List<dynamic> choices = (j['choices'] as List<dynamic>?) ?? const [];
+      if (choices.isEmpty) return text;
+      final Map<String, dynamic> msg = (choices.first as Map<String, dynamic>)['message'] as Map<String, dynamic>? ?? const {};
+      final String out = (msg['content'] ?? '').toString().trim();
+      return out.isEmpty ? text : out;
+    } catch (_) {
+      return text;
+    }
   }
 
   Future<void> _testComfy() async {
@@ -6965,6 +7149,7 @@ class _SettingsPageState extends State<SettingsPage> {
       sceneEnabled: _sceneEnabled,
       sceneDim: _sceneDim,
       sceneImage: _sceneImage,
+      sceneImageData: _sceneImageData,
       ttsEnabled: _ttsEnabled,
       ttsEngine: _ttsEngine,
       ttsLocalModel: _ttsModel,
@@ -8498,8 +8683,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       child: DropdownButtonFormField<String>(
                         initialValue: options.contains(_sceneImage)
                             ? _sceneImage
-                            : (options.contains('assets/scene/room.webp')
-                                ? 'assets/scene/room.webp'
+                            : (options.contains('assets/scene/room-glass.webp')
+                                ? 'assets/scene/room-glass.webp'
                                 : options.first),
                         isExpanded: true,
                         decoration: const InputDecoration(labelText: '房间背景', isDense: true),
@@ -8509,7 +8694,11 @@ class _SettingsPageState extends State<SettingsPage> {
                                   child: Text(_sceneLabel(path), style: AppType.bodySmall),
                                 ))
                             .toList(),
-                        onChanged: (v) => setState(() => _sceneImage = v ?? ''),
+                        onChanged: (v) => setState(() {
+                          _sceneImage = v ?? '';
+                          // 挑回自带的那张 = 把生成的那张丢掉，不然它一直压着。
+                          _sceneImageData = '';
+                        }),
                       ),
                     );
                   },
@@ -8532,6 +8721,77 @@ class _SettingsPageState extends State<SettingsPage> {
                       Text('${(_sceneDim * 100).round()}%', style: AppType.caption.copyWith(color: AppPalette.text2)),
                     ],
                   ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: <Widget>[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadii.s),
+                        child: SizedBox(
+                          width: 40,
+                          height: 72,
+                          child: _scenePreviewThumb(),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s),
+                      Expanded(
+                        child: Text(
+                          _sceneImageData.isNotEmpty
+                              ? '现在铺的是自己生成的那张'
+                              : '现在铺的是${_sceneImage.isEmpty ? '默认的雨夜玻璃' : _sceneLabel(_sceneImage)}',
+                          style: AppType.caption.copyWith(color: AppPalette.text3),
+                        ),
+                      ),
+                      TextButton.icon(
+                        key: const ValueKey('settings-scene-download'),
+                        onPressed: _downloadSceneBackground,
+                        icon: const Icon(Icons.download_rounded, size: 16),
+                        label: const Text('下载', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, right: 4, bottom: 6),
+                  child: TextField(
+                    key: const ValueKey('settings-scene-prompt'),
+                    controller: _scenePrompt,
+                    minLines: 1,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: '让画画模型做一张背景',
+                      hintText: '例：雨夜的窗玻璃，街灯虚焦，绿植的剪影',
+                      isDense: true,
+                      helperText: '用下面的 ComfyUI 出图，出完直接铺上去',
+                    ),
+                  ),
+                ),
+                Row(
+                  children: <Widget>[
+                    TextButton.icon(
+                      key: const ValueKey('settings-scene-generate'),
+                      onPressed: _sceneBusy ? null : _generateSceneBackground,
+                      icon: _sceneBusy
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 1.6),
+                            )
+                          : const Icon(Icons.auto_awesome, size: 16),
+                      label: Text(_sceneBusy ? '正在画' : '生成背景', style: const TextStyle(fontSize: 12)),
+                    ),
+                    if (_sceneStatus.isNotEmpty)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Text(
+                            _sceneStatus,
+                            style: AppType.caption.copyWith(color: AppPalette.text3),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ],

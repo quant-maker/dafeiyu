@@ -8,10 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.64.1';
+const String kMossVersion = '0.65.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.65.0',
+    note: '背景换了一张：以前那几张一眼就是 3D 渲染的房间，现在改成雨夜的窗玻璃——'
+        '街灯虚焦、玻璃上有水珠和雨条，暗到能压住字。老的那几张还在，场景里能挑回去。'
+        '你也可以自己出一张：在场景里写一句要什么画面，我用你电脑上的 ComfyUI 画，'
+        '画完直接铺上去，不满意再写一句就是了。'
+        '另外图片和视频都能存下来了——我画的、你发的、还有当下这张背景，'
+        '手机上进相册，电脑上直接下载。',
+  ),
   (
     version: '0.64.1',
     note: '这一版没动功能，只修了发版的顺序：macOS 那个包一直是看运气上传的，上一版就漏了。'

@@ -1,13 +1,7 @@
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:path_provider/path_provider.dart';
+import 'media_save.dart';
 
-/// Writes [bytes] as a PNG into the app documents directory and returns its path.
-Future<String?> saveImageBytes(Uint8List bytes, {String prefix = 'moss'}) async {
-  final Directory dir = await getApplicationDocumentsDirectory();
-  final int ts = DateTime.now().millisecondsSinceEpoch;
-  final File file = File('${dir.path}/${prefix}_$ts.png');
-  await file.writeAsBytes(bytes, flush: true);
-  return file.path;
-}
+/// 老接口：只存一张图。现在统一走 [saveMediaBytes]——手机上直接进相册。
+Future<String?> saveImageBytes(Uint8List bytes, {String prefix = 'moss'}) =>
+    saveMediaBytes(bytes, prefix: prefix);

@@ -2,17 +2,24 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'media_save.dart';
+
 /// Shows [bytes] in a full-screen black image viewer.
 ///
 /// The image can be pinched/zoomed via [InteractiveViewer], the close button
 /// sits in the top-right corner (44x44 tap target), and tapping the barrier
 /// dismisses the dialog. [extraActions] are rendered in a bottom bar, e.g. a
 /// "保存" button supplied by the caller.
+///
+/// 左下角永远有一个「下载」：她画的、他发的、背景图，都从这一个口子存下去
+/// （手机上进相册，浏览器里触发下载）。
 Future<void> showImageViewer(
   BuildContext context,
   Uint8List bytes, {
   List<Widget> extraActions = const <Widget>[],
+  bool downloadable = true,
 }) {
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
   return showDialog<void>(
     context: context,
     builder: (BuildContext dialogContext) => Dialog(
@@ -42,7 +49,7 @@ Future<void> showImageViewer(
               ),
             ),
           ),
-          if (extraActions.isNotEmpty)
+          if (downloadable || extraActions.isNotEmpty)
             Positioned(
               left: 0,
               right: 0,
@@ -55,7 +62,27 @@ Future<void> showImageViewer(
                     alignment: WrapAlignment.center,
                     spacing: 12,
                     runSpacing: 4,
-                    children: extraActions,
+                    children: <Widget>[
+                      if (downloadable)
+                        TextButton.icon(
+                          key: const ValueKey('viewer-download'),
+                          onPressed: () async {
+                            try {
+                              final String? result = await saveMediaBytes(bytes);
+                              messenger
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(SnackBar(content: Text(result ?? '已保存')));
+                            } catch (e) {
+                              messenger
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(SnackBar(content: Text('保存失败：$e')));
+                            }
+                          },
+                          icon: const Icon(Icons.download_rounded, size: 16, color: Colors.white70),
+                          label: const Text('下载', style: TextStyle(color: Colors.white70)),
+                        ),
+                      ...extraActions,
+                    ],
                   ),
                 ),
               ),

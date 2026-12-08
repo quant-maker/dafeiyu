@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 586 个用例，约 35 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 594 个用例，约 35 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -125,6 +125,27 @@ Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Se
 - 「忘掉这家的 Key」按钮的 key 是 `settings-forget-key-<scope>`。
 - 输入框走 `_autosaveSoon()`（700ms 防抖），不用等离开页面。
 - 别把空槽写进账本：`remember` 遇到全空会删槽。
+
+### 场景背景（v0.65.0）
+
+- 默认房间是 `assets/scene/room-glass.webp`（手画的雨夜玻璃，`tmp/make_backdrop4.py`
+  生成的那套算法）。老的四张还在包里，`SceneStage._imageCandidates` 里排在后面。
+- 运行时生成的背景存 `Settings.sceneImageData`（base64），**不进文件系统**——
+  Web 上没有可写的目录，存设置里才能三端一致。`SceneStage(imageBytes:)` 优先用它，
+  有它就不去找 assets。
+- 生成入口在场景页：`settings-scene-prompt` / `settings-scene-generate`。
+  工作流用设置里那份，没配就按真实 checkpoint 拼默认 txt2img；中文提示词先翻英文
+  （`ImagePromptTranslator`），翻了再画，不然出来是一团灰。
+- 在场景页挑回自带的图时，要**同时清掉 `sceneImageData`**，否则生成的图一直压着。
+
+### 存图 / 存视频（v0.65.0）
+
+- 统一走 `lib/ui/media_save.dart`（条件导入）：手机（安卓/iOS）用 `gal` 进相册，
+  浏览器触发下载，桌面写下载目录。
+- 扩展名不要手写：`sniffMediaExt()` 按文件头认 png/jpg/webp/gif/mp4/webm，
+  认不出给 `.bin`。相册按类型分格，猜错就存成坏文件。
+- 图片查看器 `showImageViewer` 左下角自带「下载」（`viewer-download`），
+  调用方不用再各写一个保存按钮。
 
 ### 看图链路（v0.60–0.61 的产物，别退化）
 
