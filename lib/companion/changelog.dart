@@ -8,10 +8,15 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.64.0';
+const String kMossVersion = '0.64.1';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.64.1',
+    note: '这一版没动功能，只修了发版的顺序：macOS 那个包一直是看运气上传的，上一版就漏了。'
+        '现在等它跑完再发布。装手机的照旧用 APK，不受影响。',
+  ),
   (
     version: '0.64.0',
     note: '我改了说话的底子。以前我把"对你好"写成命令——"没吃就去吃"——'

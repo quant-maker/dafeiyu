@@ -55,6 +55,9 @@ git -c http.proxy=http://127.0.0.1:8899 push https://github.com/quant-maker/moss
 ```
 
 - 推完等 CI：`python tmp\gh_runs.py` 取最新 run id，`python tmp\gh_watch2.py <id>` 盯。
+- `release` 作业的 `needs` 必须包含 `macos`：漏了它，发布步骤会先跑起来去下载产物，
+  能不能拿到 `moss-macos.zip` 全看那边跑得快不快（v0.64.0 就这么丢过一回）。
+  发完一定用 API 核对 release 资产是不是四个都在。
 - **验包**：`python tmp\status_*.py` 看 release 四个资产（macOS / APK / web / onnx），
   再拆 APK 的 `libapp.so` 核对中文字符串。**中文字符串是 UTF-16LE**，
   用 `.encode('utf-16-le')` 找；ASCII 的（ValueKey、URL）用 latin-1 找。

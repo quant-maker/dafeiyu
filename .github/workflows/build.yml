@@ -240,7 +240,9 @@ jobs:
 
   release:
     name: Publish release
-    needs: [android, web]
+    # macOS 也必须在列表里：漏了它，发布这一步会先去下载产物，
+    # 能不能拿到 moss-macos.zip 全看那边跑得快不快（v0.64.0 就是这么丢的）。
+    needs: [android, web, macos]
     runs-on: ubuntu-latest
     steps:
       # 超分模型直接从仓库里取（见下面的 files），所以这里也要一份工作区。
