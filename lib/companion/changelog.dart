@@ -8,10 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.62.0';
+const String kMossVersion = '0.62.1';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.62.1',
+    note: '改名那一版漏了一处：她的默认头像还是那条小鲸鱼。'
+        '图标、星图、桌面都换成叶序莲座了，只有她自己的脸没换——'
+        '所以你看到的"logo"一直还是鱼。现在头像就是那片花盘：'
+        '118 片叶按 137.5° 螺旋铺开，外深内亮，中心留着那个小洞。'
+        '顶栏 34 像素的徽章和聊天里 220 像素的大头像是同一份矢量，不再有两套美术。'
+        '自己传过头像的不受影响。',
+  ),
   (
     version: '0.62.0',
     note: '设置页重新排过了。以前是一条长到看不见底的滚动，语音那一段尤其挤——'
