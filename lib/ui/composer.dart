@@ -21,7 +21,7 @@ class Composer extends StatelessWidget {
     required this.onStop,
     required this.onSubmitted,
     this.focusNode,
-    this.hint = '和大肥鱼说点什么…',
+    this.hint = '跟苔总说点什么…',
     this.inCall = false,
     this.onCall,
     this.onHangup,
@@ -128,7 +128,7 @@ class Composer extends StatelessWidget {
                       size: 36,
                       onPressed: busy ? null : onCall,
                     ),
-                  // 她忙的时候仍然能打字：一打字，发送键就回来（发出去＝排队），
+                  // 他忙的时候仍然能打字：一打字，发送键就回来（发出去＝排队），
                   // 停止键一直在旁边。以前这里只有「停止」，等于把话堵回去了。
                   ValueListenableBuilder<TextEditingValue>(
                     valueListenable: controller,

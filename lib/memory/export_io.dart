@@ -21,5 +21,5 @@ Future<String?> saveMemoryExport(String json, {String? name}) async {
 
 String _stamp(DateTime t) {
   String two(int v) => v.toString().padLeft(2, '0');
-  return 'feiyu-memory-${t.year}${two(t.month)}${two(t.day)}-${two(t.hour)}${two(t.minute)}';
+  return 'moss-memory-${t.year}${two(t.month)}${two(t.day)}-${two(t.hour)}${two(t.minute)}';
 }

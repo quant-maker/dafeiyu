@@ -1,4 +1,4 @@
-import 'package:feiyu/time_context.dart';
+import 'package:moss/time_context.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -57,9 +57,9 @@ void main() {
   });
 
   test('隔夜之后不许把 19 小时说成「刚才」：他上次开口和我的上一条分开报', () {
-    // 这就是主人抓到的那个例子：昨晚 23:00 之后没人说话，今天 13:24 她自己说了一句
+    // 这就是主人抓到的那个例子：昨晚 23:00 之后没人说话，今天 13:24 他自己说了一句
     // 「中午了，你吃了吗」，14:33 主人回来。以前只报「上次有来往 = 13:24（1 小时前）」，
-    // 她就以为主人刚放下手机，回一句「我刚问完你就没声了」。
+    // 他就以为主人刚放下手机，回一句「我刚问完你就没声了」。
     final DateTime now = DateTime(2026, 12, 1, 14, 33);
     final String block = timeContextLine(
       now: now,
@@ -90,7 +90,7 @@ void main() {
   });
 
   test('逐条时间表放在系统提示里，正文不带戳', () {
-    // v0.27 把〔16:54〕拼进了消息正文，她把这格式学去写进回复，主人当场出戏。
+    // v0.27 把〔16:54〕拼进了消息正文，他把这格式学去写进回复，主人当场出戏。
     final block = timelineBlock(<RecentTurn>[
       RecentTurn(DateTime(2026, 12, 1, 13, 24), mine: true, text: '中午了，你吃了吗'),
       RecentTurn(DateTime(2026, 12, 2, 16, 54), mine: false, text: '讲笑话别自己解释笑点'),

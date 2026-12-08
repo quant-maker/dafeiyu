@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/search.dart';
+import 'package:moss/companion/search.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -23,7 +23,7 @@ void main() {
     expect(hits.last.url, 'https://news.qq.com/rain/a/20251218A06Q4P00');
   });
 
-  test('360 结果：跳转链缺 data-mdurl 的跳过，别把 so.com 链接给她', () {
+  test('360 结果：跳转链缺 data-mdurl 的跳过，别把 so.com 链接给他', () {
     const block = '''
 <div class="res-list" data-result-type="normal">
   <h3 class="res-title"><a href="https://www.so.com/link?m=abc">没有真地址</a></h3>

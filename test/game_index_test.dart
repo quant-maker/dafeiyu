@@ -1,5 +1,5 @@
-import 'package:feiyu/companion/game.dart';
-import 'package:feiyu/companion/game_index.dart';
+import 'package:moss/companion/game.dart';
+import 'package:moss/companion/game_index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Game _game(String id, String title, {String note = '', int day = 1}) => Game(
@@ -15,7 +15,7 @@ void main() {
     expect(worksPromptLine(const <Game>[]), '');
   });
 
-  test('每件一行，id 必须露出来（她拿它去改版）', () {
+  test('每件一行，id 必须露出来（他拿它去改版）', () {
     final line = worksPromptLine(<Game>[
       _game('g2', '接住小鱼', note: '手指左右拖', day: 3),
       _game('g1', '打地鼠', day: 2),

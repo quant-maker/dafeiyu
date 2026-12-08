@@ -46,7 +46,7 @@ Future<Uint8List?> captureHidden(String pageHtml) async {
       try {
         final Map<String, dynamic> msg =
             (jsonDecode(raw) as Map).cast<String, dynamic>();
-        if (msg['feiyu'] == 'shot' && !done.isCompleted) {
+        if (msg['moss'] == 'shot' && !done.isCompleted) {
           done.complete(decodeShotData((msg['data'] ?? '').toString()));
         }
       } catch (_) {
@@ -58,7 +58,7 @@ Future<Uint8List?> captureHidden(String pageHtml) async {
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     for (int i = 0; i < 6 && !done.isCompleted; i++) {
       try {
-        frame.contentWindow?.postMessage(<String, String>{'feiyu': 'shoot'}, '*');
+        frame.contentWindow?.postMessage(<String, String>{'moss': 'shoot'}, '*');
       } catch (_) {}
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }

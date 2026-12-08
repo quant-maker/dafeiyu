@@ -36,7 +36,7 @@ Future<Uint8List?> downloadImage(String url, {Duration? timeout}) async {
   try {
     final http.Response r = await http
         .get(target, headers: const <String, String>{
-          'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)',
+          'user-agent': 'Mozilla/5.0 (compatible; moss/1.0)',
           'accept': 'image/*,*/*',
         })
         .timeout(timeout ?? const Duration(seconds: 45));

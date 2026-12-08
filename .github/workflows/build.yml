@@ -27,11 +27,12 @@ jobs:
           cache: true
 
       # Optional: inject the gateway key when the repo has a FEIYU_KEY secret.
+      # 名字还是 FEIYU_KEY：这是 GitHub 仓库里已经存好的密文，改不了名也读不出值。
       # Without it the app simply asks for the key on first launch.
       - name: Inject API key (optional)
         run: |
           if [ -n "${{ secrets.FEIYU_KEY }}" ]; then
-            sed -i "s/__FEIYU_KEY__/${{ secrets.FEIYU_KEY }}/" lib/main.dart
+            sed -i "s/__MOSS_KEY__/${{ secrets.FEIYU_KEY }}/" lib/main.dart
             echo "key injected"
           else
             echo "no FEIYU_KEY secret; shipping placeholder build"
@@ -73,7 +74,7 @@ jobs:
           ver="${GITHUB_REF_NAME}"
           mkdir -p out
           for f in build/app/outputs/flutter-apk/*.apk; do
-            cp "$f" "out/dafeiyu-${ver}-arm64-v8a.apk"
+            cp "$f" "out/moss-${ver}-arm64-v8a.apk"
           done
           ls -lh out
 
@@ -132,6 +133,48 @@ jobs:
           grep -n "osx" macos/Podfile | head -3 || true
           grep -c "MACOSX_DEPLOYMENT_TARGET = 14.0" macos/Runner.xcodeproj/project.pbxproj || true
 
+      # 图标：仓库里带着一整套 PNG（assets/brand/macos），模板生成的
+      # AppIcon.appiconset 直接换掉内容就行，省得 CI 上装图片工具。
+      - name: Install app icons
+        run: |
+          set -e
+          SET=macos/Runner/Assets.xcassets/AppIcon.appiconset
+          test -d "$SET"
+          for spec in "16 icon_16x16" "32 icon_16x16@2x" "32 icon_32x32" \
+                      "64 icon_32x32@2x" "128 icon_128x128" "256 icon_128x128@2x" \
+                      "256 icon_256x256" "512 icon_256x256@2x" "512 icon_512x512" \
+                      "1024 icon_512x512@2x"; do
+            px="${spec%% *}"; name="${spec##* }"
+            cp "assets/brand/macos/icon_${px}.png" "$SET/$name.png"
+          done
+          # 模板的 Contents.json 里文件名和上面这套一致，但保险起见写一份自己的。
+          python3 - "$SET/Contents.json" <<'JSON'
+          import json, sys
+          sizes = [
+              ("16x16", "1x", "icon_16x16.png"), ("16x16", "2x", "icon_16x16@2x.png"),
+              ("32x32", "1x", "icon_32x32.png"), ("32x32", "2x", "icon_32x32@2x.png"),
+              ("128x128", "1x", "icon_128x128.png"), ("128x128", "2x", "icon_128x128@2x.png"),
+              ("256x256", "1x", "icon_256x256.png"), ("256x256", "2x", "icon_256x256@2x.png"),
+              ("512x512", "1x", "icon_512x512.png"), ("512x512", "2x", "icon_512x512@2x.png"),
+          ]
+          json.dump({"images": [
+              {"size": s, "idiom": "mac", "filename": f, "scale": sc} for s, sc, f in sizes
+          ], "info": {"version": 1, "author": "xcode"}}, open(sys.argv[1], "w"), indent=2)
+          JSON
+          ls "$SET" | head -12
+
+      # 显示名与 bundle id：macOS 上 .app 目录名跟着 PRODUCT_NAME（moss），
+      # 但菜单栏/Finder 显示的是 CFBundleDisplayName，这里写成中文。
+      - name: Set macOS display name and bundle id
+        run: |
+          PLIST=macos/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c 'Delete :CFBundleDisplayName' "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string 苔藓' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST"
+          PROJ=macos/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = [^;]*;/PRODUCT_BUNDLE_IDENTIFIER = app.moss.moss;/g' "$PROJ"
+          grep -c 'PRODUCT_BUNDLE_IDENTIFIER = app.moss.moss;' "$PROJ"
+
       # Release entitlement must allow outbound network, otherwise the built
       # app cannot call any API. DebugProfile has it, Release does not.
       - name: Allow network in release entitlements
@@ -145,7 +188,7 @@ jobs:
       - name: Inject API key (optional)
         run: |
           if [ -n "${{ secrets.FEIYU_KEY }}" ]; then
-            sed -i '' "s/__FEIYU_KEY__/${{ secrets.FEIYU_KEY }}/" lib/main.dart
+            sed -i '' "s/__MOSS_KEY__/${{ secrets.FEIYU_KEY }}/" lib/main.dart
             echo "key injected"
           fi
 
@@ -163,13 +206,13 @@ jobs:
       - name: Package .app
         run: |
           cd build/macos/Build/Products/Release
-          ditto -c -k --sequesterRsrc --keepParent feiyu.app "$GITHUB_WORKSPACE/feiyu-macos.zip"
-          ls -lh "$GITHUB_WORKSPACE/feiyu-macos.zip"
+          ditto -c -k --sequesterRsrc --keepParent moss.app "$GITHUB_WORKSPACE/moss-macos.zip"
+          ls -lh "$GITHUB_WORKSPACE/moss-macos.zip"
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos-app
-          path: feiyu-macos.zip
+          path: moss-macos.zip
           if-no-files-found: error
 
   web:
@@ -187,12 +230,12 @@ jobs:
       - run: flutter pub get
       - run: flutter build web --release --base-href /
       - run: rm -rf build/web/assets/packages/sherpa_onnx_web
-      - run: cd build/web && zip -r "$GITHUB_WORKSPACE/feiyu-web-${GITHUB_REF_NAME}.zip" .
+      - run: cd build/web && zip -r "$GITHUB_WORKSPACE/moss-web-${GITHUB_REF_NAME}.zip" .
 
       - uses: actions/upload-artifact@v4
         with:
           name: web-bundle
-          path: feiyu-web-*.zip
+          path: moss-web-*.zip
           if-no-files-found: error
 
   release:
@@ -217,12 +260,12 @@ jobs:
             assets/models/realesr-general-x4v3.onnx
           generate_release_notes: true
           body: |
-            ## 大肥鱼 ${{ github.ref_name }}
+            ## 苔藓 Moss ${{ github.ref_name }}
 
             | 平台 | 文件 | 说明 |
             |---|---|---|
-            | Android | `dafeiyu-${{ github.ref_name }}-arm64-v8a.apk` | 现代手机，直接安装 |
-            | Android | `dafeiyu-${{ github.ref_name }}-armeabi-v7a.apk` | 老机型 |
-            | Android | `dafeiyu-${{ github.ref_name }}-x86_64.apk` | 模拟器 |
-            | macOS | `feiyu-macos.zip` | 解压后拖进「应用程序」；未签名，首次需右键 → 打开 |
-            | Web | `feiyu-web-${{ github.ref_name }}.zip` | 解压后用任意静态服务器托管，配合 `server/server.mjs` 使用 |
+            | Android | `moss-${{ github.ref_name }}-arm64-v8a.apk` | 现代手机，直接安装 |
+            | macOS | `moss-macos.zip` | 解压后拖进「应用程序」；未签名，首次需右键 → 打开 |
+            | Web | `moss-web-${{ github.ref_name }}.zip` | 解压后用任意静态服务器托管，配合 `server/server.mjs` 使用 |
+
+            模型（运行时下载，不在安装包里）：`realesr-general-x4v3.onnx`（超分用）

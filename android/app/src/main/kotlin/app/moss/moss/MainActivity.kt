@@ -1,4 +1,4 @@
-package app.feiyu.feiyu
+package app.moss.moss
 
 import android.content.ClipboardManager
 import android.content.Context
@@ -12,7 +12,7 @@ import java.io.ByteArrayOutputStream
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "feiyu/clipboard")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "moss/clipboard")
             .setMethodCallHandler { call, result ->
                 if (call.method != "image") {
                     result.notImplemented()

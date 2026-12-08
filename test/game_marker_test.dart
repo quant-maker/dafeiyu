@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/game_marker.dart';
+import 'package:moss/companion/game_marker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'schedule.dart';
 
-const String kScheduleKey = 'feiyu.schedules.v1';
+const String kScheduleKey = 'moss.schedules.v1';
 
 class ScheduleStore {
   ScheduleStore({SharedPreferences? prefs}) : _prefs = prefs;

@@ -1,6 +1,6 @@
-/// 她自己写的小游戏 / 小页面：存起来，点开就能玩。
+/// 他自己写的小游戏 / 小页面：存起来，点开就能玩。
 ///
-/// 主人要的是「让她开发点小游戏和我玩」。这一层只做三件事：
+/// 主人要的是「让他开发点小游戏和我玩」。这一层只做三件事：
 /// 存一段 HTML、给它一个标题、保证它在手机屏幕上是能用的（补 viewport / 补底色）。
 /// 真正的渲染在 `ui/game_view.dart`（web 用 iframe，安卓用 WebView）。
 library;
@@ -23,7 +23,7 @@ class Game {
   final String html;
   final DateTime createdAt;
 
-  /// 她自己写的一句话说明（怎么玩、改了什么）。
+  /// 他自己写的一句话说明（怎么玩、改了什么）。
   final String note;
 
   /// 第几版。改一次 +1——主人要能看出「还是那一件，改好了」，
@@ -60,7 +60,7 @@ class Game {
 
   /// 把模型给的片段补成能在手机上跑的一页。
   ///
-  /// 她常常只写 `<canvas>` + `<script>`：没有 viewport 的话手机上会缩成一团，
+  /// 他常常只写 `<canvas>` + `<script>`：没有 viewport 的话手机上会缩成一团，
   /// 没有背景色的话深色主题下字和底都是黑的。
   static String wrap(String html) {
     final String text = html.trim();
@@ -86,7 +86,7 @@ class Game {
     return '<!doctype html><html><head>$meta</head><body>${html.replaceAll(RegExp(r'</?html[^>]*>'), '')}</body></html>';
   }
 
-  /// 默认底色：她不写 CSS 时也得看得清。
+  /// 默认底色：他不写 CSS 时也得看得清。
   static const String defaultStyle = '<style>html,body{margin:0;padding:0;'
       'background:#0b1114;color:#e8f1ee;font-family:-apple-system,"PingFang SC",sans-serif;'
       'overflow:hidden}</style>';

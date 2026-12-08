@@ -77,7 +77,7 @@ String factExtractionPrompt(String transcript) => '''
 没有新事实就输出空数组。
 
 每条写成对象：{"text": 完整的一句中文, "subject": 主体, "predicate": 属性或关系, "object": 具体取值}
-subject 填这条说的是谁或什么（例如「主人」「她的猫」「量化项目」），predicate 填「所在城市」「生日」「喜欢」这类属性，
+subject 填这条说的是谁或什么（例如「主人」「他的猫」「量化项目」），predicate 填「所在城市」「生日」「喜欢」这类属性，
 object 填那个属性的具体值。三个字段都尽量填，实在拆不出就只给 text。
 
 只输出 JSON 数组，不要解释：

@@ -57,7 +57,7 @@ class _FootprintsPageState extends State<FootprintsPage> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         scrolledUnderElevation: 0,
-        title: const Text('她的足迹'),
+        title: const Text('他的足迹'),
         actions: [
           if (_working)
             const Tooltip(
@@ -96,7 +96,7 @@ class _FootprintsPageState extends State<FootprintsPage> {
                       ),
                       const SizedBox(height: AppSpacing.l),
                       Text(
-                        '还没有足迹。\n多聊几轮，她会自己挑一些瞬间留在这里。',
+                        '还没有足迹。\n多聊几轮，他会自己挑一些瞬间留在这里。',
                         textAlign: TextAlign.center,
                         style: AppType.bodySmall.copyWith(
                           color: AppPalette.text3,

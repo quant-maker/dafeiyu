@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:feiyu/companion/usage.dart';
+import 'package:moss/companion/usage.dart';
 
 void main() {
   group('UsageMeter', () {

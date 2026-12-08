@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Size;
 
-import 'package:feiyu/memory/galaxy.dart';
+import 'package:moss/memory/galaxy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 GalaxyNode _node(int id, {double importance = 3, double strength = 1}) => GalaxyNode(

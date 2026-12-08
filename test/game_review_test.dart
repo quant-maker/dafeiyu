@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:feiyu/companion/game.dart';
-import 'package:feiyu/companion/game_review.dart';
-import 'package:feiyu/companion/game_store.dart';
+import 'package:moss/companion/game.dart';
+import 'package:moss/companion/game_review.dart';
+import 'package:moss/companion/game_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -106,10 +106,10 @@ void main() {
       expect(list.single.html, contains('v2'));
     });
 
-    test('id 对不上不失败、不新建：按标题认领（她会卡在坏 id 上连试三次）', () async {
+    test('id 对不上不失败、不新建：按标题认领（他会卡在坏 id 上连试三次）', () async {
       final store = GameStore();
       final saved = await store.save(title: '接鱼', html: kGoodGame);
-      // 拿一个不存在的 id 改版：旧行为是直接失败，她因此连存三次都不成。
+      // 拿一个不存在的 id 改版：旧行为是直接失败，他因此连存三次都不成。
       final again = await store.save(title: '接鱼', html: kGoodGame, id: 'nope');
       expect(again, isNotNull);
       expect(again!.id, saved!.id);

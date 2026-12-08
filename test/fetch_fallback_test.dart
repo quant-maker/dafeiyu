@@ -1,12 +1,12 @@
-import 'package:feiyu/companion/fetch_fallback.dart';
+import 'package:moss/companion/fetch_fallback.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('GitHub 文件页先换成 raw，再换 jsdelivr', () {
-    final attempts = fetchAttempts('https://github.com/quant-maker/dafeiyu/blob/main/README.md');
-    expect(attempts.first, 'https://github.com/quant-maker/dafeiyu/blob/main/README.md');
-    expect(attempts, contains('https://raw.githubusercontent.com/quant-maker/dafeiyu/main/README.md'));
-    expect(attempts, contains('https://cdn.jsdelivr.net/gh/quant-maker/dafeiyu@main/README.md'));
+    final attempts = fetchAttempts('https://github.com/quant-maker/moss/blob/main/README.md');
+    expect(attempts.first, 'https://github.com/quant-maker/moss/blob/main/README.md');
+    expect(attempts, contains('https://raw.githubusercontent.com/quant-maker/moss/main/README.md'));
+    expect(attempts, contains('https://cdn.jsdelivr.net/gh/quant-maker/moss@main/README.md'));
   });
 
   test('已经是 raw 的，补 jsdelivr', () {

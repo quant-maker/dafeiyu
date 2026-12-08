@@ -1,5 +1,5 @@
-import 'package:feiyu/main.dart' show Message;
-import 'package:feiyu/ui/message_list.dart';
+import 'package:moss/main.dart' show Message;
+import 'package:moss/ui/message_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -31,7 +31,7 @@ Widget _host(
 
 void main() {
   final messages = <Message>[
-    Message('user', '第一条：她搜索失败了',
+    Message('user', '第一条：他搜索失败了',
         at: DateTime(2026, 11, 30, 15, 1)),
     Message('assistant', '第二条：必应这次连不上',
         at: DateTime(2026, 11, 30, 15, 2)),

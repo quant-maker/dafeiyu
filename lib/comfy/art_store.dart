@@ -85,7 +85,7 @@ class ArtItem {
 class ArtStore {
   ArtStore();
 
-  static const String key = 'feiyu.art.v1';
+  static const String key = 'moss.art.v1';
   static const int maxItems = 8;
   static const int maxItemBytes = 800 * 1024;
 

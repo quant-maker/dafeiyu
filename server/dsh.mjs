@@ -166,9 +166,9 @@ export function createDshBridge({ dshBin, patchPath, root, model, env, log }) {
   function providerEnv() {
     if (!provider) return {}
     const out = {}
-    if (provider.apiKey) out.FEIYU_DSH_API_KEY = provider.apiKey
-    if (provider.baseUrl) out.FEIYU_DSH_BASE_URL = provider.baseUrl
-    if (provider.model) out.FEIYU_DSH_MODEL_NAME = provider.model
+    if (provider.apiKey) out.MOSS_DSH_API_KEY = provider.apiKey
+    if (provider.baseUrl) out.MOSS_DSH_BASE_URL = provider.baseUrl
+    if (provider.model) out.MOSS_DSH_MODEL_NAME = provider.model
     return out
   }
 

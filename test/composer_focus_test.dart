@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:feiyu/ui/composer.dart';
+import 'package:moss/ui/composer.dart';
 
 void main() {
   testWidgets('鍥炶溅鍙戦€佸悗杈撳叆妗嗚繕鐣欑潃鐒︾偣', (WidgetTester tester) async {

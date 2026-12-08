@@ -1,4 +1,4 @@
-import 'package:feiyu/memory/digest.dart';
+import 'package:moss/memory/digest.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -16,7 +16,7 @@ void main() {
 
     test('leaves ordinary chatter alone', () {
       expect(looksSensitive('今天写完了记忆模块的存储层'), isFalse);
-      expect(looksSensitive('她喜欢喝冰美式'), isFalse);
+      expect(looksSensitive('他喜欢喝冰美式'), isFalse);
       expect(looksSensitive(''), isFalse);
       expect(looksSensitive('   '), isFalse);
     });

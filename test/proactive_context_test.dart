@@ -1,5 +1,5 @@
-import 'package:feiyu/companion/initiative.dart';
-import 'package:feiyu/companion/proactive_context.dart';
+import 'package:moss/companion/initiative.dart';
+import 'package:moss/companion/proactive_context.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 List<ConvoLine> _chat(int pairs) => <ConvoLine>[
@@ -11,9 +11,9 @@ List<ConvoLine> _chat(int pairs) => <ConvoLine>[
 
 void main() {
   group('主动开口用的是同一份上下文', () {
-    test('角色按原样保留：她说过的仍然是 assistant', () {
+    test('角色按原样保留：他说过的仍然是 assistant', () {
       final convo = proactiveConvo(
-        systemPrompt: '你是大肥鱼',
+        systemPrompt: '你是苔总',
         history: _chat(3),
         nudge: '你在想要不要说话',
       );
@@ -88,7 +88,7 @@ void main() {
     });
   });
 
-  group('她会怎么形容现在这个空档', () {
+  group('他会怎么形容现在这个空档', () {
     test('热聊时不许说「你有空档」', () {
       final line = heartbeatSituation(const Duration(minutes: 2));
       expect(line, contains('不是空档'));

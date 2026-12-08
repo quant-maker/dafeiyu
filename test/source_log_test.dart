@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/source_log.dart';
+import 'package:moss/companion/source_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -122,7 +122,7 @@ void main() {
       expect(hit.query, '（我自己刷到的）');
     });
 
-    test('给她的那行带日期和地址', () {
+    test('给他的那行带日期和地址', () {
       final n = note('标题在这', '摘要', url: 'https://d.com/z',
           at: DateTime(2026, 11, 5, 9, 7));
       expect(n.label, contains('11-05 09:07'));

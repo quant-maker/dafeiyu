@@ -1,9 +1,9 @@
-import 'package:feiyu/companion/game.dart';
-import 'package:feiyu/companion/game_store.dart';
+import 'package:moss/companion/game.dart';
+import 'package:moss/companion/game_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('她只写了一段 canvas + script 也补成完整的一页', () {
+  test('他只写了一段 canvas + script 也补成完整的一页', () {
     final html = Game.wrap('<canvas id="c"></canvas><script>1</script>');
     expect(html, contains('<!doctype html>'));
     expect(html, contains('name="viewport"'));

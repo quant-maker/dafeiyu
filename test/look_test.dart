@@ -1,5 +1,5 @@
-import 'package:feiyu/companion/design_kit.dart';
-import 'package:feiyu/companion/figure_prompt.dart';
+import 'package:moss/companion/design_kit.dart';
+import 'package:moss/companion/figure_prompt.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

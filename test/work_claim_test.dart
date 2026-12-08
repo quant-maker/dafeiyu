@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/work_claim.dart';
+import 'package:moss/companion/work_claim.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -13,7 +13,7 @@ void main() {
     }
   });
 
-  test('没做成、被退回、让她再改，都不算谎报', () {
+  test('没做成、被退回、让他再改，都不算谎报', () {
     for (final String s in <String>[
       '没存成：没过验收（3 处不合格）。',
       '这个还没做好，我改完再交。',

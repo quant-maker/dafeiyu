@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/transcript.dart';
+import 'package:moss/companion/transcript.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -7,10 +7,10 @@ void main() {
   group('多选复制成一段文本', () {
     test('每条带时间和说话人，按给的顺序', () {
       final text = formatTranscript(<TranscriptLine>[
-        (role: 'user', content: '她搜索又失败了', at: DateTime(2026, 11, 30, 15, 5)),
+        (role: 'user', content: '他搜索又失败了', at: DateTime(2026, 11, 30, 15, 5)),
         (role: 'assistant', content: '必应这次连不上', at: DateTime(2026, 11, 30, 15, 6)),
       ], now: now);
-      expect(text, '[15:05] 主人：她搜索又失败了\n\n[15:06] 大肥鱼：必应这次连不上');
+      expect(text, '[15:05] 主人：他搜索又失败了\n\n[15:06] 苔总：必应这次连不上');
     });
 
     test('空消息不留空行', () {
@@ -21,7 +21,7 @@ void main() {
       ], now: now);
       expect(text.split('\n\n').length, 2);
       expect(text, contains('在吗'));
-      expect(text.trimRight().endsWith('大肥鱼：在'), isTrue);
+      expect(text.trimRight().endsWith('苔总：在'), isTrue);
     });
 
     test('不是今天的消息带月日', () {
@@ -57,9 +57,9 @@ void main() {
   });
 
   group('说话人称呼', () {
-    test('主人 / 大肥鱼', () {
+    test('主人 / 苔总', () {
       expect(speakerOf('user'), '主人');
-      expect(speakerOf('assistant'), '大肥鱼');
+      expect(speakerOf('assistant'), '苔总');
       expect(speakerOf('tool'), 'tool');
     });
   });

@@ -2,10 +2,10 @@
 /// web 上渲染游戏页面：一个 iframe。
 ///
 /// 用 iframe 而不是把 HTML 插进页面，是为了让游戏自己的 CSS/JS 关在框里：
-/// 她写的 `body{background:black}` 不会把大肥鱼的界面一起刷黑。
+/// 他写的 `body{background:black}` 不会把苔藓的界面一起刷黑。
 ///
 /// 两种来源：
-/// · [html]：她写的一段 HTML，塞进 srcdoc
+/// · [html]：他写的一段 HTML，塞进 srcdoc
 /// · [url]：内置的整目录游戏，直接按 src 打开（相对路径才找得到自己的 js/字体）
 library;
 
@@ -35,7 +35,7 @@ class GameFrame extends StatefulWidget {
 
 class _GameFrameState extends State<GameFrame> {
   static int _seq = 0;
-  late final String _viewType = 'feiyu-game-${_seq++}';
+  late final String _viewType = 'moss-game-${_seq++}';
 
   static html.IFrameElement? _current;
   static bool _listening = false;
@@ -72,7 +72,7 @@ class _GameFrameState extends State<GameFrame> {
       try {
         final Map<String, dynamic> msg =
             (jsonDecode(raw) as Map).cast<String, dynamic>();
-        if (msg['feiyu'] == 'shot') {
+        if (msg['moss'] == 'shot') {
           ShotBridge.deliver((msg['data'] ?? '').toString());
         }
       } catch (_) {
@@ -132,7 +132,7 @@ class _GameFrameState extends State<GameFrame> {
   void _bind(html.IFrameElement? el) {
     _current = el;
     ShotBridge.registerShooter(() async {
-      el?.contentWindow?.postMessage({'feiyu': 'shoot'}, '*');
+      el?.contentWindow?.postMessage({'moss': 'shoot'}, '*');
     });
   }
 

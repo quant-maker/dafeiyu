@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/search.dart';
+import 'package:moss/companion/search.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _gnews = '''
@@ -52,7 +52,7 @@ void main() {
       expect(hits[2].source, '驱动之家');
     });
 
-    test('跳转链接不给她（抓不到正文，别装成能引用）', () {
+    test('跳转链接不给他（抓不到正文，别装成能引用）', () {
       final hits = parseGoogleNewsRss(_gnews);
       expect(hits.every((h) => h.url.isEmpty), isTrue);
     });
@@ -98,7 +98,7 @@ void main() {
       expect(hits.first.url, 'https://www.sohu.com/a/1107948150_115318');
       expect(hits.first.source, 'sohu.com');
       expect(hits.first.snippet, contains('唐飞虎在社交平台发文'));
-      // &ensp; / &#0183; 不能留着进她的嘴
+      // &ensp; / &#0183; 不能留着进他的嘴
       expect(hits.first.snippet, isNot(contains('&ensp;')));
       expect(hits.first.snippet, isNot(contains('&#0183;')));
     });
@@ -169,7 +169,7 @@ void main() {
       expect(text, contains('别替它编一个网址'));
     });
 
-    test('什么都没有就让她老实说没查到', () {
+    test('什么都没有就让他老实说没查到', () {
       final text = formatSearchResult(query: '不存在的东西', news: const [], web: const []);
       expect(text, contains('没有任何结果'));
       expect(text, contains('别编'));

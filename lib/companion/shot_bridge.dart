@@ -1,11 +1,11 @@
-/// 让她看见自己做出来的东西。
+/// 让他看见自己做出来的东西。
 ///
-/// 问题的根：她写完 three.js/HTML 就交了，屏幕上是什么样她不知道，只能等主人说丑。
+/// 问题的根：他写完 three.js/HTML 就交了，屏幕上是什么样他不知道，只能等主人说丑。
 /// 这里把「截图」做成一条通道：
 ///
-/// 1. 给她打开的那个页面尾部塞一小段脚本（`kShotScript`）
+/// 1. 给他打开的那个页面尾部塞一小段脚本（`kShotScript`）
 ///      · web：监听父窗口的 postMessage，把 `canvas.toDataURL()` 递回去
-///      · 安卓：暴露 `window.__feiyuShot()`，Dart 侧用 runJavaScript 取
+///      · 安卓：暴露 `window.__mossShot()`，Dart 侧用 runJavaScript 取
 /// 2. 父窗口这边统一走 `ShotBridge.capture()`，等一个 Future
 ///
 /// 沙盒拦的是跨源 DOM 读取，postMessage 不拦；画布没有跨源纹理，所以
@@ -27,15 +27,15 @@ const String kShotScript = '''
       return c.toDataURL('image/png');
     }catch(e){ return ''; }
   }
-  window.__feiyuShot = grab;
+  window.__mossShot = grab;
   addEventListener('message', function(e){
     var d=e.data;
-    if(d && d.feiyu === 'shoot'){
+    if(d && d.moss === 'shoot'){
       // 立刻截，不套 setTimeout：截图前调用方已经等了近两秒（见 game_capture），
       // 再拖一层定时器只会让「子框架里定时器不跑」的环境（无头浏览器、
       // 后台节流的 WebView）永远等不到图。
       // 传 JSON 字符串而不是对象：dart2js 里 JS 对象不是 Map，字符串最稳。
-      parent.postMessage(JSON.stringify({feiyu:'shot', data:grab()}), '*');
+      parent.postMessage(JSON.stringify({moss:'shot', data:grab()}), '*');
     }
   });
 })();

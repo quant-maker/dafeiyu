@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:feiyu/companion/search_providers.dart';
+import 'package:moss/companion/search_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

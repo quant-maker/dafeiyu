@@ -1,10 +1,10 @@
-/// 她自己记的定时任务：到点往聊天里说一句。
+/// 他自己记的定时任务：到点往聊天里说一句。
 ///
 /// 这一层只做「什么时候该响」和「怎么存在一句话里」两件事，不碰界面也不碰模型，
-/// 好测。真正的投递在 main.dart 里：到点把 [ScheduleItem.prompt] 作为她的话写进
+/// 好测。真正的投递在 main.dart 里：到点把 [ScheduleItem.prompt] 作为他的话写进
 /// 对话，并把 lastFired 推到下一个时刻。
 ///
-/// 老实说清楚的能力边界：她只在 App 活着的时候会响。手机把 App 杀了，
+/// 老实说清楚的能力边界：他只在 App 活着的时候会响。手机把 App 杀了，
 /// 这条不会自己醒来——补发发生在下次打开 App 的时候。
 library;
 
@@ -41,7 +41,7 @@ class ScheduleItem {
 
   final String id;
 
-  /// 到点要说的那句话（她自己写，直接投递）。
+  /// 到点要说的那句话（他自己写，直接投递）。
   final String prompt;
   final RepeatKind kind;
 
@@ -196,9 +196,9 @@ String describeSchedule(ScheduleItem item) {
   }
 }
 
-/// 她调 `schedule_create` 时把参数折成一条任务。
+/// 他调 `schedule_create` 时把参数折成一条任务。
 ///
-/// 返回 null 表示参数不成立（时间已经过去、周期太短），她要据此回主人一句实话。
+/// 返回 null 表示参数不成立（时间已经过去、周期太短），他要据此回主人一句实话。
 ScheduleItem? buildSchedule({
   required String prompt,
   required Map<String, Object?> args,

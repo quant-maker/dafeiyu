@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:feiyu/main.dart' show imageMimeFor, isUsableImageBase64;
+import 'package:moss/main.dart' show imageMimeFor, isUsableImageBase64;
 
 void main() {
   test('png payload is png', () {

@@ -1,4 +1,4 @@
-import 'package:feiyu/main.dart';
+import 'package:moss/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,7 +7,7 @@ void main() {
 
   test('old settings json without avatar loads with null avatar', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{
-      'feiyu.settings.v3':
+      'moss.settings.v3':
           '{"baseUrl":"http://x/v1","apiKey":"k","model":"m","persona":"p"}',
     });
 

@@ -34,7 +34,7 @@ class InitiativeBudget {
   /// between two proactive messages survives a relaunch.
   DateTime? lastAt;
 
-  static const String key = 'feiyu.budget.v1';
+  static const String key = 'moss.budget.v1';
 
   static DateTime _midnight(DateTime t) => DateTime(t.year, t.month, t.day);
 

@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/game_store.dart';
+import 'package:moss/companion/game_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,7 +27,7 @@ void main() {
         await store.saveDetailed(title: '打砖块', html: _html);
     final String id = first.game!.id;
 
-    // 模型给了一个不存在的 id：以前这里返回 null，她就永远卡住。
+    // 模型给了一个不存在的 id：以前这里返回 null，他就永远卡住。
     final GameSaveOutcome again = await store.saveDetailed(
       title: '打砖块',
       html: '$_html<!--v2-->',

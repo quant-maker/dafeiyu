@@ -1,9 +1,9 @@
-/// 作品验收：她写完先过一遍这道门，不合格就别送到主人手上。
+/// 作品验收：他写完先过一遍这道门，不合格就别送到主人手上。
 ///
 /// 主人说「老是做一些弱智粗糙的游戏，不好玩也不好看」。原因不是模型不会写，
-/// 是她每次都是从零即兴发挥、没人把关：写死画布、灰底灰字、外链图片挂了、
+/// 是他每次都是从零即兴发挥、没人把关：写死画布、灰底灰字、外链图片挂了、
 /// 点下去没反应、`alert()` 当界面。这些是**能自动看出来的**，所以设一道门：
-/// 不合格就把问题列回给她，让她改，而不是存成一个丑东西。
+/// 不合格就把问题列回给他，让他改，而不是存成一个丑东西。
 library;
 
 /// 一条不合格的原因。`fatal` 的必须改；其余是建议。
@@ -14,7 +14,7 @@ class GameIssue {
   final bool fatal;
 }
 
-/// 一套家用视觉语言：颜色、字号、圆角、手感。她照着写，出来的东西才像
+/// 一套家用视觉语言：颜色、字号、圆角、手感。他照着写，出来的东西才像
 /// 同一个作者做的，而不是每次换一个粗劣的默认样式。
 const String kGameStyleGuide = '''
 统一外观（照这个写，别用浏览器默认样式）：
@@ -72,9 +72,9 @@ List<GameIssue> reviewGame(String html) {
 
   // three.js 作品：占位符没写，脚本根本不会加载，画面上就什么都没有。
   final bool usesThree = RegExp(r'\bTHREE\s*\.').hasMatch(text);
-  if (usesThree && !text.contains('<!--FEIYU_THREE-->')) {
+  if (usesThree && !text.contains('<!--MOSS_THREE-->')) {
     issues.add(const GameIssue(
-      '用了 THREE 但没写占位符 <!--FEIYU_THREE-->，three.js 不会被内联进来，打开就是黑屏。',
+      '用了 THREE 但没写占位符 <!--MOSS_THREE-->，three.js 不会被内联进来，打开就是黑屏。',
     ));
   }
   if (usesThree && !RegExp(r'shadowMap|castShadow').hasMatch(text)) {
@@ -85,7 +85,7 @@ List<GameIssue> reviewGame(String html) {
   }
   if (usesThree && !text.contains('preserveDrawingBuffer')) {
     issues.add(const GameIssue(
-      'WebGL 没开 preserveDrawingBuffer，look 截图会得到一张黑图（她没法自检）。',
+      'WebGL 没开 preserveDrawingBuffer，look 截图会得到一张黑图（他没法自检）。',
       fatal: false,
     ));
   }
@@ -96,7 +96,7 @@ List<GameIssue> reviewGame(String html) {
     ));
   }
 
-  // 建议项：外观底线（不拦，但要她知道差在哪）
+  // 建议项：外观底线（不拦，但要他知道差在哪）
   final bool hasFont = RegExp(r'font(-family)?\s*:', caseSensitive: false).hasMatch(text);
   if (!hasFont) {
     issues.add(const GameIssue(
@@ -136,7 +136,7 @@ List<GameIssue> reviewGame(String html) {
   return issues;
 }
 
-/// 不合格时回给她的话。
+/// 不合格时回给他的话。
 String reviewMessage(List<GameIssue> issues) {
   final List<GameIssue> fatal = <GameIssue>[for (final i in issues) if (i.fatal) i];
   final List<GameIssue> soft = <GameIssue>[for (final i in issues) if (!i.fatal) i];

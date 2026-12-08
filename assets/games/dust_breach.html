@@ -212,15 +212,15 @@ window.dustBreachDebug={
 };
 })();
 </script>
-<style id="feiyu-embed">
+<style id="moss-embed">
 html,body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;
   -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
   touch-action:manipulation;background:#0b1114}
 canvas{touch-action:none}
-#feiyu-ready{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;
+#moss-ready{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;
   background:#0b1114;color:#93a5a8;font:14px -apple-system,"PingFang SC",sans-serif;
   letter-spacing:.08em;transition:opacity .35s;pointer-events:none}
-#feiyu-ready.gone{opacity:0}
+#moss-ready.gone{opacity:0}
 </style>
 <script>
 (function(){
@@ -233,12 +233,12 @@ canvas{touch-action:none}
     if(s&&s.rangeCount)s.removeAllRanges();
   });
   // 告诉外面：加载完了，可以撤掉 Flutter 那层加载动画
-  window.__feiyuReady=function(){
-    try{ if(window.parent!==window) window.parent.postMessage({feiyu:'game-ready'},'*'); }catch(e){}
-    var el=document.getElementById('feiyu-ready');
+  window.__mossReady=function(){
+    try{ if(window.parent!==window) window.parent.postMessage({moss:'game-ready'},'*'); }catch(e){}
+    var el=document.getElementById('moss-ready');
     if(el){ el.classList.add('gone'); setTimeout(function(){el.remove()},400); }
   };
-  window.addEventListener('load',function(){ setTimeout(window.__feiyuReady,120); });
+  window.addEventListener('load',function(){ setTimeout(window.__mossReady,120); });
 })();
 </script>
 </body></html>

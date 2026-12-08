@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:feiyu/comfy/comfy.dart';
-import 'package:feiyu/comfy/workflows.dart';
+import 'package:moss/comfy/comfy.dart';
+import 'package:moss/comfy/workflows.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> parse(String raw) =>

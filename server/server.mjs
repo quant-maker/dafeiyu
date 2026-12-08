@@ -111,7 +111,7 @@ async function proxyImage(req, res) {
         redirect: 'follow',
         signal: AbortSignal.timeout(25000),
         headers: {
-          'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)',
+          'user-agent': 'Mozilla/5.0 (compatible; moss/1.0)',
           accept: 'image/avif,image/webp,image/png,image/jpeg,*/*',
         },
       })
@@ -166,7 +166,7 @@ function fetchPage(req, res) {
         const up = await fetch(candidate, {
           redirect: 'follow',
           signal: AbortSignal.timeout(20000),
-          headers: { 'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)', accept: 'text/html,text/plain,application/json,*/*' },
+          headers: { 'user-agent': 'Mozilla/5.0 (compatible; moss/1.0)', accept: 'text/html,text/plain,application/json,*/*' },
         })
         if (!up.ok) {
           failures.push(`${new URL(candidate).host}: HTTP ${up.status}`)
@@ -224,7 +224,11 @@ function fetchAttempts(target) {
 
 // ComfyUI lives on another port (e.g. 8188), so browsers block direct calls.
 // This forwards /comfy/* to it, keeping the page same-origin.
-const COMFY = process.env.FEIYU_COMFY || 'http://127.0.0.1:8188'
+// 环境变量前缀从 FEIYU_ 改成了 MOSS_。老的启动脚本（.cmd / .ps1）还在
+// 传 FEIYU_*，所以这里统一走一层：新名字优先，旧名字兜底。
+const env = (name) => process.env[`MOSS_${name}`] ?? process.env[`FEIYU_${name}`]
+
+const COMFY = env('COMFY') || 'http://127.0.0.1:8188'
 
 function proxyComfy(req, res) {
   const suffix = (req.url || '').replace(/^\/comfy/, '') || '/'
@@ -378,7 +382,7 @@ function grabHtml(url, opts = {}, depth = 0) {
         headers: {
           'user-agent': browser
             ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
-            : 'Mozilla/5.0 (compatible; feiyu/1.0)',
+            : 'Mozilla/5.0 (compatible; moss/1.0)',
           accept: browser ? 'text/html,application/xhtml+xml,*/*' : 'application/rss+xml,text/xml,*/*',
           'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
         },
@@ -862,8 +866,8 @@ async function searchWeb(req, res) {
   }
   const enc = encodeURIComponent(q)
   // 主人填了搜索 key 就走 API：这条路不受本机出口被限流的影响。
-  const userKey = String(req.headers['x-search-key'] || process.env.FEIYU_SEARCH_KEY || '').trim()
-  const provider = String(req.headers['x-search-provider'] || process.env.FEIYU_SEARCH_PROVIDER || 'free').trim()
+  const userKey = String(req.headers['x-search-key'] || env('SEARCH_KEY') || '').trim()
+  const provider = String(req.headers['x-search-provider'] || env('SEARCH_PROVIDER') || 'free').trim()
   const cached = searchCache.get(q)
   if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -984,31 +988,33 @@ async function searchWeb(req, res) {
 // ---- 工具箱：手机上的她指挥电脑上的 DSH ----------------------------------
 // 只监听回环时默认开（本地 web 就是这种情况，主人不该为了用一下还得记环境变量）；
 // 一旦监听 0.0.0.0 / 局域网地址就默认关，因为那时它等于把命令执行暴露给同网段。
-// 要强制关：FEIYU_TOOLBOX=0。要强制开：FEIYU_TOOLBOX=1。
-const BIND_HOST_RAW = process.env.FEIYU_HOST || '127.0.0.1'
+// 要强制关：MOSS_TOOLBOX=0。要强制开：MOSS_TOOLBOX=1。
+const BIND_HOST_RAW = env('HOST') || '127.0.0.1'
 const LOOPBACK_ONLY = BIND_HOST_RAW === '127.0.0.1' || BIND_HOST_RAW === 'localhost' || BIND_HOST_RAW === '::1'
-const TOOLBOX_ENV = (process.env.FEIYU_TOOLBOX || '').trim()
+const TOOLBOX_ENV = (env('TOOLBOX') || '').trim()
 const TOOLBOX_ON = TOOLBOX_ENV === '1' || (TOOLBOX_ENV === '' && LOOPBACK_ONLY)
-const TOOLBOX_TOKEN = (process.env.FEIYU_TOKEN || '').trim()
-const DSH_ROOT = path.resolve(process.env.FEIYU_DSH_ROOT || path.join(here, '..', '..'))
-const DSH_BIN = process.env.FEIYU_DSH_BIN || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
-const DSH_MODEL = process.env.FEIYU_DSH_MODEL || ''
+const TOOLBOX_TOKEN = (env('TOKEN') || '').trim()
+const DSH_ROOT = path.resolve(env('DSH_ROOT') || path.join(here, '..', '..'))
+const DSH_BIN = env('DSH_BIN') || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
+const DSH_MODEL = env('DSH_MODEL') || ''
 // 相对路径要按「这个文件所在目录」解析：dsh 子进程的 cwd 是 DSH_ROOT，
 // 相对路径会被它按自己那边解释，结果找不到 overlay（ENOENT）。
 // 默认就用随仓库带的那个 overlay：它只多声明一个 custom 网关路由，
 // 不改变默认模型。手机端可以把 baseUrl/key/model 随任务递过来，
 // 于是「用电脑上的 DSH」不需要在电脑上先摆一堆环境变量。
 const BUNDLED_PATCH = path.join(here, 'dsh-acp.patch.yml')
-const PATCH_ENV = (process.env.FEIYU_DSH_PATCH || '').trim()
+const PATCH_ENV = (env('DSH_PATCH') || '').trim()
 const DSH_PATCH = PATCH_ENV
   ? path.resolve(here, '..', PATCH_ENV)
   : (fs.existsSync(BUNDLED_PATCH) ? BUNDLED_PATCH : '')
 
-/** 局域网也得有个门：带了 FEIYU_TOKEN 就要求同样的 x-feiyu-token。 */
+/** 局域网也得有个门：带了 MOSS_TOKEN 就要求同样的 x-moss-token。 */
 function toolboxAllowed(req) {
   if (!TOOLBOX_ON) return false
   if (!TOOLBOX_TOKEN) return true // 只听回环的时候可以不设
-  return (req.headers['x-feiyu-token'] || '') === TOOLBOX_TOKEN
+  // 老客户端还在发 x-feiyu-token，两个都收。
+  const given = req.headers['x-moss-token'] || req.headers['x-feiyu-token'] || ''
+  return given === TOOLBOX_TOKEN
 }
 
 function readBody(req) {
@@ -1073,7 +1079,7 @@ function handleToolbox(req, res) {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'access-control-allow-origin': '*',
-      'access-control-allow-headers': 'content-type,x-feiyu-token',
+      'access-control-allow-headers': 'content-type,x-moss-token,x-feiyu-token',
     })
     res.end(JSON.stringify(data))
   }
@@ -1081,7 +1087,7 @@ function handleToolbox(req, res) {
     res.writeHead(204, {
       'access-control-allow-origin': '*',
       'access-control-allow-methods': 'GET,POST,OPTIONS',
-      'access-control-allow-headers': 'content-type,x-feiyu-token',
+      'access-control-allow-headers': 'content-type,x-moss-token,x-feiyu-token',
     })
     return res.end()
   }
@@ -1091,7 +1097,7 @@ function handleToolbox(req, res) {
         error: TOOLBOX_ON
           ? '口令不对'
           : `工具箱没开（现在监听 ${BIND_HOST_RAW}，为了安全默认只在本机回环上开；`
-            + `要开就设 FEIYU_TOOLBOX=1 再启动，或者只听回环）`,
+            + `要开就设 MOSS_TOOLBOX=1 再启动，或者只听回环）`,
       },
       403,
     )
@@ -1118,14 +1124,14 @@ const server = http.createServer((req, res) => {
   return serveStatic(req, res)
 })
 
-const BIND_HOST = process.env.FEIYU_HOST || '127.0.0.1'
+const BIND_HOST = env('HOST') || '127.0.0.1'
 server.listen(PORT, BIND_HOST, () => {
-  console.log(`feiyu web on http://${BIND_HOST}:${PORT}  (static: ${WEB_ROOT})`)
+  console.log(`moss web on http://${BIND_HOST}:${PORT}  (static: ${WEB_ROOT})`)
   console.log(`/v1/* -> ${UPSTREAM}`)
   if (TOOLBOX_ON) {
     console.log(`/toolbox/dsh/* -> ${DSH_BIN} (root ${DSH_ROOT}${DSH_MODEL ? `, model ${DSH_MODEL}` : ''})`)
-    if (!TOOLBOX_TOKEN) console.log('toolbox: 没设 FEIYU_TOKEN，只认回环来源；要跨网用必须设口令')
+    if (!TOOLBOX_TOKEN) console.log('toolbox: 没设 MOSS_TOKEN，只认回环来源；要跨网用必须设口令')
   } else {
-    console.log(`toolbox: 关着（FEIYU_TOOLBOX=${TOOLBOX_ENV || '未设'}, host=${BIND_HOST_RAW}）`)
+    console.log(`toolbox: 关着（MOSS_TOOLBOX=${TOOLBOX_ENV || '未设'}, host=${BIND_HOST_RAW}）`)
   }
 })

@@ -26,7 +26,7 @@ class SearchHit {
   /// 只保留 MM-DD，跨年也够用；不知道就空着。
   final String when;
 
-  /// 搜索结果里那两行摘要——她能拿来答的内容就在这儿。
+  /// 搜索结果里那两行摘要——他能拿来答的内容就在这儿。
   final String snippet;
 
   Map<String, String> toJson() => <String, String>{
@@ -50,8 +50,8 @@ class SearchHit {
 }
 
 /// Google News 的 RSS：标题后面带「 - 来源」，链接是 news.google.com 的跳转。
-/// 跳转要 JS 才能落地，抓不到正文，所以 url 留空——宁可没有链接，也别给她
-/// 一个打不开的地址让她以为能引用。
+/// 跳转要 JS 才能落地，抓不到正文，所以 url 留空——宁可没有链接，也别给他
+/// 一个打不开的地址让他以为能引用。
 List<SearchHit> parseGoogleNewsRss(String xml, {int limit = 6}) {
   final hits = <SearchHit>[];
   for (final block in _items(xml)) {
@@ -84,7 +84,7 @@ List<SearchHit> parseGoogleNewsRss(String xml, {int limit = 6}) {
 /// 网页搜索的第一条线，必应退到后面当备用。
 ///
 /// 它的链接是 `//duckduckgo.com/l/?uddg=<真实地址>` 的跳转壳，得拆出来，
-/// 不然她拿去 fetch_url 只会抓到 DDG 的一跳页。
+/// 不然他拿去 fetch_url 只会抓到 DDG 的一跳页。
 List<SearchHit> parseDdgHtml(String html, {int limit = 6}) {
   if (html.isEmpty) return const <SearchHit>[];
   final hits = <SearchHit>[];
@@ -190,7 +190,7 @@ List<SearchHit> parseBaiduHtml(String html, {int limit = 6}) {
 /// 必应网页版（cn.bing.com）的 HTML 结果。
 ///
 /// RSS 那条路会被 302 到 cn.bing.com、手机上还常被当成爬虫拦掉；直接解析
-/// 服务端渲染好的 `b_algo` 块反而更稳，而且**带摘要**——她能拿来答的东西在这里。
+/// 服务端渲染好的 `b_algo` 块反而更稳，而且**带摘要**——他能拿来答的东西在这里。
 List<SearchHit> parseBingHtml(String html, {int limit = 6}) {
   if (html.isEmpty) return const <SearchHit>[];
   final hits = <SearchHit>[];
@@ -260,7 +260,7 @@ List<SearchHit> parse360Html(String html, {int limit = 6}) {
 /// 只留下标题真的沾边的网页结果。
 ///
 /// 必应中文搜索爱塞泛结果：搜「唐飞虎」能给你「唐朝_百度百科」「唐 EV」。
-/// 关键词一个都不出现在标题里的，就别拿去浪费她的上下文和你的信任。
+/// 关键词一个都不出现在标题里的，就别拿去浪费他的上下文和你的信任。
 List<SearchHit> onlyRelevant(List<SearchHit> hits, String query) {
   final tokens = query
       .split(RegExp(r'[\s,，、，]+'))
@@ -356,7 +356,7 @@ String _xmlText(String raw) {
     s = s.substring(9, s.length - 3);
   }
   s = s.replaceAll(RegExp(r'<[^>]*>'), '');
-  // 必应的摘要里还混着 &ensp; / &#0183; 这类实体，不去掉就进她的嘴了。
+  // 必应的摘要里还混着 &ensp; / &#0183; 这类实体，不去掉就进他的嘴了。
   s = s.replaceAllMapped(
     RegExp(r'&#(x?[0-9a-fA-F]+);'),
     (m) {

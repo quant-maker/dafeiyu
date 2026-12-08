@@ -1,4 +1,4 @@
-/// 临时开一个满屏页面，让她「亲眼看一眼」自己写的东西，然后截一张图。
+/// 临时开一个满屏页面，让他「亲眼看一眼」自己写的东西，然后截一张图。
 ///
 /// 为什么要开页面：three.js 要真的跑起来才有画面。web 走 iframe，安卓走 WebView，
 /// 两条路都靠 `ShotBridge` 把画布要回来。
@@ -36,7 +36,7 @@ class _CapturePage extends StatefulWidget {
 }
 
 class _CapturePageState extends State<_CapturePage> {
-  String _hint = '她在看自己的作品…';
+  String _hint = '他在看自己的作品…';
 
   @override
   void initState() {

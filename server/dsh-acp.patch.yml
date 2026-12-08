@@ -4,22 +4,22 @@
 # 读的是 DEEPSEEK_API_KEY。你要是用别的 OpenAI 兼容网关（自建、聚合站、
 # 公司内网），就带上这个文件：
 #
-#   FEIYU_DSH_PATCH=server/dsh-acp.patch.yml \
-#   FEIYU_DSH_BASE_URL=https://your-gateway/v1 \
-#   FEIYU_DSH_MODEL_NAME=your-model-id \
-#   FEIYU_DSH_API_KEY=sk-xxx \
+#   MOSS_DSH_PATCH=server/dsh-acp.patch.yml \
+#   MOSS_DSH_BASE_URL=https://your-gateway/v1 \
+#   MOSS_DSH_MODEL_NAME=your-model-id \
+#   MOSS_DSH_API_KEY=sk-xxx \
 #   node server/server.mjs
 #
-# 然后在手机上把 FEIYU_DSH_MODEL 设成 ["custom","your-model-id"]，
+# 然后在手机上把 MOSS_DSH_MODEL 设成 ["custom","your-model-id"]，
 # 桥会在建会话之后把模型切过去（切不动会如实回一句，继续用默认的）。
 - id: llm-pi-ai
   config:
     providers:
       custom:
         displayName: 自定义网关
-        apiKeyEnv: FEIYU_DSH_API_KEY
+        apiKeyEnv: MOSS_DSH_API_KEY
         api: openai-completions
-        baseURL: !!js process.env.FEIYU_DSH_BASE_URL ?? 'https://api.deepseek.com/v1'
+        baseURL: !!js process.env.MOSS_DSH_BASE_URL ?? 'https://api.deepseek.com/v1'
         models:
-          - id: !!js process.env.FEIYU_DSH_MODEL_NAME ?? 'deepseek-chat'
+          - id: !!js process.env.MOSS_DSH_MODEL_NAME ?? 'deepseek-chat'
             name: 自定义网关

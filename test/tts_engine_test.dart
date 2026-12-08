@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:feiyu/voice/tts_engine.dart';
-import 'package:feiyu/voice/wav_parse.dart';
+import 'package:moss/voice/tts_engine.dart';
+import 'package:moss/voice/wav_parse.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 造一段单声道 16-bit PCM WAV。

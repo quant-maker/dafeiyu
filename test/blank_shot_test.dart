@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:feiyu/companion/shot_compare.dart';
+import 'package:moss/companion/shot_compare.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<Uint8List> _png(void Function(ui.Canvas) paint, int w, int h) async {

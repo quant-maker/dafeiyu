@@ -1,18 +1,18 @@
-/// 把「参考图」和「她做出来的样子」拼成一张对比图。
+/// 把「参考图」和「他做出来的样子」拼成一张对比图。
 ///
 /// 一次请求只带一张图（上下文里只保留最近那一张），所以不能分两条发。
-/// 左参考、右成品，她自己一眼就能看出比例差在哪。
+/// 左参考、右成品，他自己一眼就能看出比例差在哪。
 library;
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-/// 拼一张左右对比图。任何一边解不开就返回 null（别拿半张图骗她）。
+/// 拼一张左右对比图。任何一边解不开就返回 null（别拿半张图骗他）。
 Future<Uint8List?> composeSideBySide(
   Uint8List left,
   Uint8List right, {
   String leftLabel = '参考',
-  String rightLabel = '她做的',
+  String rightLabel = '他做的',
 }) async {
   final ui.Image? a = await _decode(left);
   final ui.Image? b = await _decode(right);
@@ -78,7 +78,7 @@ void _text(ui.Canvas canvas, String s, double x, double y) {
 /// 这张截图是不是「什么都没有」。
 ///
 /// 后台渲染失败时浏览器不会报错，只会交回一张纯色图（通常是黑的）。
-/// 那种图送给她看，她会认真地对着黑屏评价「整体比例不错」——比报错更糟。
+/// 那种图送给他看，他会认真地对着黑屏评价「整体比例不错」——比报错更糟。
 /// 所以按像素判断：超过 97% 的像素落在最亮的那一档，就当空图。
 Future<bool> looksBlank(Uint8List bytes) async {
   final ui.Image? img = await _decode(bytes);

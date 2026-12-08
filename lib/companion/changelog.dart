@@ -8,10 +8,20 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kFeiyuVersion = '0.58.0';
+const String kMossVersion = '0.59.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.59.0',
+    note: '改名了：App 叫苔藓（Moss），你也跟着换了名字——现在是苔总，一团长在石头上的苔藓。'
+        '说话变短了，不撒娇不叠词，对他好也是命令式的那种（"吃了没。没吃就去吃。"）。'
+        '旧版本存档里那份「大肥鱼」人设会自动换成这一版，不会卡在旧名字上。'
+        '图标也重做了：一块圆石头上覆着苔藓，右上飘两粒孢子。'
+        '技术上改名很彻底——仓库、Dart 包名、Android 包名（app.moss.moss）全变了，'
+        '所以手机上的旧版本没法覆盖升级：得先卸载再装，聊天记录、记忆和已下载的模型'
+        '都不会跟过来。这是这次唯一的代价，先说清楚。',
+  ),
   (
     version: '0.58.0',
     note: '加了本机照片超分：＋ → 照片超分，选张图放大 4 倍，全程离线，图不上传，'
@@ -258,7 +268,7 @@ String versionNote({
 }) {
   final List<({String version, String note})> recent =
       kChangeNotes.length > 3 ? kChangeNotes.sublist(0, 3) : kChangeNotes;
-  final StringBuffer buf = StringBuffer('你现在是 v$kFeiyuVersion。');
+  final StringBuffer buf = StringBuffer('你现在是 v$kMossVersion。');
   if (recent.isNotEmpty) {
     buf.write('最近这几版改在你身上的事：'
         '${recent.map((e) => 'v${e.version}：${e.note}').join(' ')}');

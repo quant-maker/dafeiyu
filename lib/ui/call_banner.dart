@@ -18,9 +18,9 @@ class CallBanner extends StatelessWidget {
       case CallPhase.listening:
         return '听你说…';
       case CallPhase.thinking:
-        return '她在想…';
+        return '他在想…';
       case CallPhase.speaking:
-        return '她在说…';
+        return '他在说…';
       case CallPhase.error:
         return message?.isNotEmpty == true
             ? message!

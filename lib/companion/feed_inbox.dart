@@ -58,7 +58,7 @@ class FeedInbox {
 
   factory FeedInbox.empty() => FeedInbox._(<FeedItem>[]);
 
-  static const String key = 'feiyu.inbox.v1';
+  static const String key = 'moss.inbox.v1';
   static const int maxItems = 12;
 
   final List<FeedItem> _items;

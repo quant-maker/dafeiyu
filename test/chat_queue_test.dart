@@ -1,5 +1,5 @@
-import 'package:feiyu/companion/chat_queue.dart';
-import 'package:feiyu/ui/composer.dart';
+import 'package:moss/companion/chat_queue.dart';
+import 'package:moss/ui/composer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,7 +30,7 @@ void main() {
     });
   });
 
-  group('她在忙的时候还能发', () {
+  group('他在忙的时候还能发', () {
     Widget wrap(Widget child, {double width = 390}) => MaterialApp(
           home: MediaQuery(
             data: MediaQueryData(size: Size(width, 844)),
@@ -48,7 +48,7 @@ void main() {
           onSend: onSend ?? () {},
           onStop: () {},
           onSubmitted: (_) {},
-          hint: '她还在忙，这句会排队',
+          hint: '他还在忙，这句会排队',
         );
 
     testWidgets('忙且没打字：只有停止，没有发送', (tester) async {

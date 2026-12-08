@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.feiyu.feiyu"
+    namespace = "app.moss.moss"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "27.0.12077973"
 
@@ -57,7 +57,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "app.feiyu.feiyu"
+        applicationId = "app.moss.moss"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -68,11 +68,13 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
+    // 钥匙库文件名跟着项目改了，但别名和口令仍是当年建它时的 feiyu——
+    // .jks 里存的就是这个别名，改了就对不上。
     // One fixed key for every build (local + CI). Otherwise each machine signs
     // with its own debug key and Android refuses to install the update.
     signingConfigs {
-        create("feiyu") {
-            val ks = file("../keystore/feiyu-release.jks")
+        create("moss") {
+            val ks = file("../keystore/moss-release.jks")
             if (ks.exists()) {
                 storeFile = ks
                 storePassword = "feiyu2026"
@@ -84,8 +86,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (file("../keystore/feiyu-release.jks").exists()) {
-                signingConfigs.getByName("feiyu")
+            signingConfig = if (file("../keystore/moss-release.jks").exists()) {
+                signingConfigs.getByName("moss")
             } else {
                 signingConfigs.getByName("debug")
             }

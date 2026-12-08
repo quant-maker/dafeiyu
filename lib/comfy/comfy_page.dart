@@ -725,7 +725,7 @@ class _ComfyPageState extends State<ComfyPage> {
     widget.onUseAsAvatar!(bytes);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('已设为她的头像')));
+      ..showSnackBar(const SnackBar(content: Text('已设为他的头像')));
   }
 
   void _openFull(BuildContext context, Uint8List bytes) {

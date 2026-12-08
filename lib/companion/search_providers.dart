@@ -2,8 +2,8 @@
 ///
 /// DSH 里 `web_search` 工具本身不抓任何搜索引擎，它只调 `ctx.web.search()`；
 /// 真正干活的是可插拔的 provider（`deepseek-search-api`、`exa`、`deepseek-official`
-/// 等），换一家只改配置。大肥鱼之前把「抓 360 的 HTML」写死在流程里，
-/// 哪家页面一改版就全废——这不是她笨，是结构没分层。
+/// 等），换一家只改配置。苔总之前把「抓 360 的 HTML」写死在流程里，
+/// 哪家页面一改版就全废——这不是他笨，是结构没分层。
 ///
 /// 实测（本机，2026-12）：api.deepseek.com 被断连（和 github 同一类问题），
 /// 但 api.tavily.com / api.exa.ai / api.search.brave.com / google.serper.dev
@@ -133,7 +133,7 @@ Map<String, String> providerHeaders(String id, String key) {
 
 /// 把各家的 JSON 收成同一份 [SearchHit]。
 ///
-/// 解析失败不抛异常——宁可少几条结果，也别让一次格式变脸把她整轮聊死。
+/// 解析失败不抛异常——宁可少几条结果，也别让一次格式变脸把他整轮聊死。
 List<SearchHit> parseProviderResults(String id, String body, {int limit = 8}) {
   final Object? decoded = _tryDecode(body);
   if (decoded is! Map) return const <SearchHit>[];

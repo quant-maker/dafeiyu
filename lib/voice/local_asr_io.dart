@@ -92,7 +92,7 @@ class LocalAsrImpl {
         client.close();
       }
     } catch (e) {
-      debugPrint('[feiyu] asr mirror download failed, trying github bundle: $e');
+      debugPrint('[moss] asr mirror download failed, trying github bundle: $e');
     }
     await _downloadBundle(onProgress);
   }

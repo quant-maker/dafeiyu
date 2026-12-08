@@ -8,7 +8,7 @@ import 'galaxy.dart';
 import 'galaxy_view.dart';
 import 'store.dart';
 
-/// 「让她讲这件」：给一个名字，回一段她自己的话。
+/// 「让他讲这件」：给一个名字，回一段他自己的话。
 typedef GalaxyAsk = Future<String> Function(String name, List<String> related);
 
 /// 星图：一颗三维的记忆星系。
@@ -257,7 +257,7 @@ class _GalaxyPageState extends State<GalaxyPage> with SingleTickerProviderStateM
                                 } catch (e) {
                                   setSheet(() {
                                     busy = false;
-                                    storyError = '她说不上来：$e';
+                                    storyError = '他说不上来：$e';
                                   });
                                 }
                               },
@@ -267,7 +267,7 @@ class _GalaxyPageState extends State<GalaxyPage> with SingleTickerProviderStateM
                                 height: 14,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Text('让她讲这件'),
+                            : const Text('让他讲这件'),
                       ),
                       const Spacer(),
                       TextButton(
@@ -332,7 +332,7 @@ class _GalaxyPageState extends State<GalaxyPage> with SingleTickerProviderStateM
                               const Icon(Icons.auto_awesome_outlined, size: 40, color: AppPalette.text4),
                               const SizedBox(height: AppSpacing.m),
                               Text(
-                                '还没有星。\n多聊几句，她会把人、事、地方连起来。',
+                                '还没有星。\n多聊几句，他会把人、事、地方连起来。',
                                 textAlign: TextAlign.center,
                                 style: AppType.body.copyWith(color: AppPalette.text2, height: 1.6),
                               ),
@@ -404,7 +404,7 @@ class _GalaxyPageState extends State<GalaxyPage> with SingleTickerProviderStateM
                     onChanged: (v) => setState(() => _time = v),
                   ),
                   Text(
-                    '拖动转视角 · 双指缩放 · 点一颗星听她讲',
+                    '拖动转视角 · 双指缩放 · 点一颗星听他讲',
                     style: AppType.caption.copyWith(color: AppPalette.text4),
                   ),
                 ],

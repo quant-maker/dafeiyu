@@ -4,7 +4,7 @@ import 'dart:html' as html;
 import 'dart:typed_data';
 
 /// Triggers a browser download of [bytes] as a PNG and returns its filename.
-Future<String?> saveImageBytes(Uint8List bytes, {String prefix = 'feiyu'}) async {
+Future<String?> saveImageBytes(Uint8List bytes, {String prefix = 'moss'}) async {
   final int ts = DateTime.now().millisecondsSinceEpoch;
   final String name = '${prefix}_$ts.png';
   final html.Blob blob = html.Blob(<Object>[bytes], 'image/png');

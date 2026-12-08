@@ -77,9 +77,9 @@ String stampPrefix(DateTime at, DateTime now) {
 
 /// 一张「逐条时间表」，给系统提示用。
 ///
-/// v0.27 是把时间戳拼进每条消息正文的——结果她把格式学去了，开口就写
+/// v0.27 是把时间戳拼进每条消息正文的——结果他把格式学去了，开口就写
 /// 「〔16:54〕我知道弱…」，主人当场出戏。正文必须干净；时间放在这里，
-/// 她看得到、但不用念出来。
+/// 他看得到、但不用念出来。
 String timelineBlock(List<RecentTurn> turns, {int limit = 24}) {
   if (turns.length < 2) return '';
   final List<RecentTurn> tail = turns.length > limit ? turns.sublist(turns.length - limit) : turns;

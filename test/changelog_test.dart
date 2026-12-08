@@ -1,10 +1,10 @@
-import 'package:feiyu/companion/changelog.dart';
+import 'package:moss/companion/changelog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('她会知道自己这一版改了什么，不会把老功能说成新变化', () {
+  test('他会知道自己这一版改了什么，不会把老功能说成新变化', () {
     final note = versionNote(facts: 12, footprints: 30);
-    expect(note, contains('你现在是 v$kFeiyuVersion'));
+    expect(note, contains('你现在是 v$kMossVersion'));
     // 只报最近几版，别把半年的账全倒出来——断言当前版本出现即可。
     expect(note, contains(kChangeNotes.first.version));
     expect(note, contains('别把老功能说成新变化'));

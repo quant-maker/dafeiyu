@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:feiyu/companion/skills.dart';
+import 'package:moss/companion/skills.dart';
 
 void main() {
   group('Skill 等级', () {

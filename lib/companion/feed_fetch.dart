@@ -146,7 +146,7 @@ Future<String?> defaultJsonFetcher(String url) async {
           Uri.parse(target),
           headers: const {
             'accept': 'application/json',
-            'user-agent': 'feiyu/1.0 (AI companion client)',
+            'user-agent': 'moss/1.0 (AI companion client)',
           },
         )
         .timeout(const Duration(seconds: 12));

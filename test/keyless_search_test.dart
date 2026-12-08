@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/keyless_search.dart';
+import 'package:moss/companion/keyless_search.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

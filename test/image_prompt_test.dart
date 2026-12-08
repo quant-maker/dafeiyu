@@ -1,4 +1,4 @@
-import 'package:feiyu/comfy/prompt.dart';
+import 'package:moss/comfy/prompt.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// SD-Turbo's text encoder is English-only; a Chinese prompt comes back as a

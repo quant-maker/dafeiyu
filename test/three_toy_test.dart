@@ -1,5 +1,5 @@
-import 'package:feiyu/companion/game_review.dart';
-import 'package:feiyu/companion/three_toy.dart';
+import 'package:moss/companion/game_review.dart';
+import 'package:moss/companion/three_toy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -22,7 +22,7 @@ void main() {
   });
 
   test('内联：占位符换成脚本，其余不动', () {
-    const html = '<html><body><!--FEIYU_THREE--><script>new THREE.Scene()</script></body></html>';
+    const html = '<html><body><!--MOSS_THREE--><script>new THREE.Scene()</script></body></html>';
     final out = inlineThree(html, '/*three-source*/');
     expect(out, contains('/*three-source*/'));
     expect(out, isNot(contains(kThreeMarker)));
@@ -44,11 +44,11 @@ void main() {
         'function l(){requestAnimationFrame(l)}l();</script></body></html>';
     final issues = reviewGame(html);
     final fatal = issues.where((i) => i.fatal).map((i) => i.message).join('|');
-    expect(fatal, contains('FEIYU_THREE'));
+    expect(fatal, contains('MOSS_THREE'));
   });
 
   test('three.js 没开阴影/环境反射：只提醒，不拦', () {
-    const html = '<html><body><!--FEIYU_THREE--><script>'
+    const html = '<html><body><!--MOSS_THREE--><script>'
         'const s=new THREE.Scene();'
         'addEventListener("pointerdown",()=>{});'
         'function l(){requestAnimationFrame(l)}l();</script></body></html>';

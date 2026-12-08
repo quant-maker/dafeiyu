@@ -1,5 +1,5 @@
-import 'package:feiyu/companion/game.dart';
-import 'package:feiyu/companion/game_store.dart';
+import 'package:moss/companion/game.dart';
+import 'package:moss/companion/game_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,7 +15,7 @@ void main() {
     final first = (await store.save(title: '接鱼', html: _v1))!;
     expect(first.revision, 1);
 
-    // 她忘了带 id，只交回同名的新代码——这是最常见的那种「又生成一个新的」
+    // 他忘了带 id，只交回同名的新代码——这是最常见的那种「又生成一个新的」
     final second = (await store.save(title: '接鱼', html: '$_v1<!-- v2 -->'))!;
 
     expect(second.id, first.id, reason: '按标题认领，不该新建');
@@ -42,7 +42,7 @@ void main() {
     expect(await store.list(), hasLength(2));
   });
 
-  test('带 id 改版仍然优先，哪怕标题换了（她在改名）', () async {
+  test('带 id 改版仍然优先，哪怕标题换了（他在改名）', () async {
     final store = GameStore();
     final a = (await store.save(title: '接鱼', html: _v1))!;
     final renamed = (await store.save(title: '接鱼 2', html: '$_v1<!-- y -->', id: a.id))!;

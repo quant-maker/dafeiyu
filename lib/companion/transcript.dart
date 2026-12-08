@@ -7,13 +7,13 @@ library;
 /// 一条要复制的消息：角色、正文、时间。
 typedef TranscriptLine = ({String role, String content, DateTime at});
 
-/// 说话人怎么称呼。她自己叫「大肥鱼」，他叫「主人」。
+/// 说话人怎么称呼。他自己叫「大肥鱼」，他叫「主人」。
 String speakerOf(String role) {
   switch (role) {
     case 'user':
       return '主人';
     case 'assistant':
-      return '大肥鱼';
+      return '苔总';
     default:
       return role;
   }

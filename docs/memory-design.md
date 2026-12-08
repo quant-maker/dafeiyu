@@ -1,4 +1,4 @@
-# 大肥鱼的记忆系统 —— 设计与讨论稿
+# 苔藓（Moss）的记忆系统 —— 设计与讨论稿
 
 > 目标：让她记得住、想得起、还能被我看见。
 > 三个约束：跑在手机上、只有网关（chat + embedding）可用、我对她的记忆要能一眼看懂。
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | 事实 | `Memory.facts`：`List<String>`，上限 24 条，`merge()` 用「子串互相包含」去重，超出 **FIFO 丢最早的一条** | `lib/main.dart:322-355` | 没有重要度、没有时间、没有主题；「我叫小七」可能被第 25 条闲聊挤掉 |
 | 情景 | `Archive`：每 20 轮把对话压成 200 字摘要 + 2560 维向量，余弦检索 k=3，阈值 0.3 | `lib/memory/archive.dart` | **单层**，没有天/周/月分层；`_summarized` 指针只在内存，重启可能重复摘要 |
-| 存储 | 全部塞 `SharedPreferences`，档案是**一个 JSON 字符串**，上限 2000 条 | `feiyu.archive.v1` | 2560 维×4 位小数 ≈ 20KB/条 → 2000 条 ≈ **40MB**；每次 `add` 全量重写、启动全量解析（O(n)），web 端 localStorage 5MB 直接爆 |
+| 存储 | 全部塞 `SharedPreferences`，档案是**一个 JSON 字符串**，上限 2000 条 | `moss.archive.v1` | 2560 维×4 位小数 ≈ 20KB/条 → 2000 条 ≈ **40MB**；每次 `add` 全量重写、启动全量解析（O(n)），web 端 localStorage 5MB 直接爆 |
 | 检索 | 只用 query embedding 单跳 + 关键词兜底 | `lib/main.dart:2708` | 没有关键词索引、没有时间窗、没有沿关系联想、没有重排 |
 | 结构 | 无实体、无关系 | — | 回答不了「上次那个项目现在怎么样了」 |
 
@@ -61,7 +61,7 @@ CREATE VIRTUAL TABLE episode_fts USING fts5(title, body, tokenize='unicode61');
 -- 语义：可校验的事实（取代 24 条便利贴）
 CREATE TABLE fact(
   id INTEGER PRIMARY KEY,
-  subject TEXT NOT NULL,           -- '主人' / '大肥鱼' / '项目X'
+  subject TEXT NOT NULL,           -- '主人' / '苔总' / '项目X'
   predicate TEXT NOT NULL,         -- '喜欢' / '在做' / '承诺过'
   object TEXT NOT NULL,
   confidence REAL NOT NULL,        -- 抽取置信度 0..1
@@ -275,7 +275,7 @@ P0 已完成（代码在 `lib/memory/`）：
   - 坑：事实表列名不能叫 `text`（撞 drift 的 `Table.text()`），已改名 `content`。
 - `db_conn_io.dart`（`NativeDatabase.createInBackground`）/ `db_conn_web.dart`（`WasmDatabase.open` + worker）/ `db_conn.dart`（条件导出）。
 - `scoring.dart`：`recencyScore`、`decayStrength`（下限 0.15）、`reinforce`、`hybridScore`（0.5/0.2/0.2/0.1）、`cosine`、`quantizeVector`（int8）、`cosineInt8`；`test/scoring_test.dart` 11 例覆盖边界。
-- `store.dart`：事实 CRUD、`mergeFacts`（相似合并 + 重要度加权淘汰，取代 24 条 FIFO）、`addEpisode`、`recentDigest`、`search`（FTS LIKE 候选 + int8 余弦 + 混合打分）、`_migrateLegacy`（把 `feiyu.memory.v1` / `feiyu.archive.v1` 导进来，旧 key 留作备份）。
+- `store.dart`：事实 CRUD、`mergeFacts`（相似合并 + 重要度加权淘汰，取代 24 条 FIFO）、`addEpisode`、`recentDigest`、`search`（FTS LIKE 候选 + int8 余弦 + 混合打分）、`_migrateLegacy`（把 `moss.memory.v1` / `moss.archive.v1` 导进来，旧 key 留作备份）。
 - `main.dart`：删掉旧 `Memory` 类，`_store` 常驻，`_factsPrompt` / `_digest` 注入 system prompt，设置页记忆列表改为查库（可增删改，不再有 24 条上限）。
 - web 资源：`web/sqlite3.wasm`（0.67MB，来自 drift 的 extension 目录）、`web/drift_worker.js`（`dart compile js` 编译 `web/drift_worker.dart`，1.2MB）。
 
@@ -299,9 +299,9 @@ P0 已完成（代码在 `lib/memory/`）：
 4. **敏感判定是关键词表**（`digest.dart` 的 `sensitiveMarkers`），不是模型判断。宁可多标：标错只是这条不参与对话，标漏就是外发。
 5. **先结账再夜间整理**：`runMaintenance()` 在 `nightlySweep()` 之前跑——清扫会把太老的情景打进冷宫（`weight = 0`），先扫的话它们就再也折不进日结了。
 
-6. **摘要游标是落盘的**（`feiyu.digest.cursor`，2026-11-25 修）：之前只存在内存里，重启后会把恢复出来的近 200 条历史整段重抽一遍，而且统一盖成「今天」的时间戳。现在启动时把游标夹到历史长度内（旧版本升上来的、没有游标的存档，只留最近 20 条走一遍），抽取失败（`extractEpisodes` 返回 `null`）时**不前移**，一次最多喂 40 条 / 6000 字，用这段对话最后一条消息的时间做锚点，不再用 `DateTime.now()`。
+6. **摘要游标是落盘的**（`moss.digest.cursor`，2026-11-25 修）：之前只存在内存里，重启后会把恢复出来的近 200 条历史整段重抽一遍，而且统一盖成「今天」的时间戳。现在启动时把游标夹到历史长度内（旧版本升上来的、没有游标的存档，只留最近 20 条走一遍），抽取失败（`extractEpisodes` 返回 `null`）时**不前移**，一次最多喂 40 条 / 6000 字，用这段对话最后一条消息的时间做锚点，不再用 `DateTime.now()`。
 
-7. **「新会话」不再是一键硬删**：先把旧列表写进 `feiyu.history.archive`（超配额时退成不含图片的纯文本），确认后才清空；提示条里 10 秒内可撤销。启动加载历史改成「磁盘历史 + 加载期间新消息」按时间去重合并，不会再 `clear()` 掉刚发的消息。
+7. **「新会话」不再是一键硬删**：先把旧列表写进 `moss.history.archive`（超配额时退成不含图片的纯文本），确认后才清空；提示条里 10 秒内可撤销。启动加载历史改成「磁盘历史 + 加载期间新消息」按时间去重合并，不会再 `clear()` 掉刚发的消息。
 
 8. **历史写入串行化**：`ChatStore` 的所有写（历史 + 游标）排在同一条队列上，旧快照不会后落盘覆盖新状态；web localStorage 装不下时先丢内联图片，保住正文。
 

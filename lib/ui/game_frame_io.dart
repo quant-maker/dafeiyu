@@ -1,7 +1,7 @@
 /// 安卓/桌面上渲染游戏页面：WebView。
 ///
 /// 两种来源：
-/// · [html]：她写的一段 HTML，直接塞进去
+/// · [html]：他写的一段 HTML，直接塞进去
 /// · [url]：内置的整目录游戏，走 loadFlutterAsset，让相对路径能找到自己的
 ///   js/css/字体（先落盘再加载，Android 不允许 WebView 直接读别的目录）
 library;
@@ -33,11 +33,11 @@ class _GameFrameState extends State<GameFrame> {
   void initState() {
     super.initState();
     _load();
-    // 截图：直接调页面里注入的 __feiyuShot()，拿回来是 dataURL 字符串。
+    // 截图：直接调页面里注入的 __mossShot()，拿回来是 dataURL 字符串。
     ShotBridge.registerShooter(() async {
       try {
         final Object r = await _controller
-            .runJavaScriptReturningResult('window.__feiyuShot ? __feiyuShot() : ""');
+            .runJavaScriptReturningResult('window.__mossShot ? __mossShot() : ""');
         ShotBridge.deliver(r.toString());
       } catch (_) {
         ShotBridge.fail();

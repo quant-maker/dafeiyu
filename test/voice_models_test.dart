@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:feiyu/voice/hosts.dart';
-import 'package:feiyu/voice/kokoro_manifest.dart';
+import 'package:moss/voice/hosts.dart';
+import 'package:moss/voice/kokoro_manifest.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

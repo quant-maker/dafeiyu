@@ -1,6 +1,6 @@
-import 'package:feiyu/companion/game_marker.dart';
-import 'package:feiyu/main.dart' show Message;
-import 'package:feiyu/ui/message_list.dart';
+import 'package:moss/companion/game_marker.dart';
+import 'package:moss/main.dart' show Message;
+import 'package:moss/ui/message_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

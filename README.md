@@ -1,4 +1,4 @@
-# 大肥鱼 · dafeiyu
+# 苔藓 Moss
 
 一个能装进口袋的 AI 伴侣客户端：**自己的 Key、随便换模型、数据只留本机**。
 
@@ -18,7 +18,7 @@
 | 自动记忆 | 每 3 轮抽取一次关于主人的长期事实，存本地 SQLite，按重要度保留并注入 system prompt |
 | 记忆库 | drift/SQLite：事实 / 情景 / 实体 / 关系 / 分层块，向量 int8 量化后本地检索 |
 | 记忆星图 | 三维星系：社区是「信息交换密集区」，实体之间是带弧度的神经突触，亮光沿着突触流；拖一下转视角，双指点进去看层级 |
-| 人设可改 | 内置一段「大肥鱼」system prompt，随时替换 |
+| 人设可改 | 内置一段「苔总」system prompt，随时替换 |
 | 模型下拉 | 从 `/models` 拉取列表，也可手填 |
 
 ## 目录
@@ -62,7 +62,9 @@ $env:COMFY_START = 'D:\ComfyUI\run_hidden.cmd'        # 启动脚本（会常驻
 node server/server.mjs
 ```
 
-停止时服务端会写 `stop.flag` 并杀掉 8188 的监听进程，和 `停止大肥鱼.cmd` 的握手方式一致。
+> 环境变量前缀从 `FEIYU_` 改成了 `MOSS_`（`MOSS_COMFY`、`MOSS_TOKEN`、`MOSS_HOST`…）。旧名字仍然认——`server.mjs` 是 `MOSS_X ?? FEIYU_X` 两段读的，所以老的启动脚本不会突然废掉。
+
+停止时服务端会写 `stop.flag` 并杀掉 8188 的监听进程，和旧版 `停止大肥鱼.cmd`（现名 `停止苔藓.cmd`）的握手方式一致。
 
 内置了两套文生图工作流（设置 → ComfyUI 一键切换）：**SD-Turbo** 是默认值，4 步出图、CPU 也能跑；
 **Z-Image Turbo** 8 步、质量更好，需要显卡和 `z_image_turbo_bf16` / `qwen_3_4b` / `ae` 三个模型文件。
@@ -185,7 +187,7 @@ ZipVoice 要求参考音的文字稿和音频逐字一致，所以这里用固�
 `
 [15:05] 主人：她搜索又失败了
 
-[15:06] 大肥鱼：必应这次连不上
+[15:06] 苔总：必应这次连不上
 `
 
 带时间和说话人，空消息不留空行，正文一个字都不截。粘出来就能直接当问题报告。
@@ -205,7 +207,7 @@ ZipVoice 要求参考音的文字稿和音频逐字一致，所以这里用固�
 这不是记性差，是结果压根没留。现在不这样了：
 
 - 每次 `search_web`、`fetch_url` 拿到的条目，连标题/地址/摘要/查询词写进本机
-  `feiyu.sources.v1`（最多 240 条，只存这些，不存整页正文，也不含聊天内容）
+  `moss.sources.v1`（最多 240 条，只存这些，不存整页正文，也不含聊天内容）
 - 她有个 `recall_sources` 工具，能按词回查自己读过的档；查到了就把地址拿出来，
   查不到就明说查不到——不许再靠印象引用
 - 中文没有空格，所以匹配除了分词还按二元组比一遍：「算力信用次贷」能对上正文里
@@ -282,30 +284,30 @@ DSH。这条线让她**在聊天里**决定要不要把活派过去：你说「�
 
 电脑这边一条命令起来。**只监听回环（默认）时工具箱自己就开着**——
 本地 web 就是这种情况，页面和 `/toolbox/dsh` 同域，手机上不用填任何地址
-（`effectiveToolboxUrl` 在 web 上默认就是当前 origin）。一旦 `FEIYU_HOST`
-不是回环，就默认关掉、要显式 `FEIYU_TOOLBOX=1`，因为它等于把命令执行敞开给同网段；
-那种情况必须配 `FEIYU_TOKEN`：
+（`effectiveToolboxUrl` 在 web 上默认就是当前 origin）。一旦 `MOSS_HOST`
+不是回环，就默认关掉、要显式 `MOSS_TOOLBOX=1`，因为它等于把命令执行敞开给同网段；
+那种情况必须配 `MOSS_TOKEN`：
 
 ```powershell
-$env:FEIYU_TOKEN='你自己定一个口令'
-$env:FEIYU_HOST='0.0.0.0'          # 手机要连，就得听局域网
-$env:FEIYU_TOOLBOX='1'             # 听局域网时显式打开
-$env:FEIYU_DSH_ROOT='C:\path\to\your\repo'   # 它只能在这个目录里动手
+$env:MOSS_TOKEN='你自己定一个口令'
+$env:MOSS_HOST='0.0.0.0'          # 手机要连，就得听局域网
+$env:MOSS_TOOLBOX='1'             # 听局域网时显式打开
+$env:MOSS_DSH_ROOT='C:\path\to\your\repo'   # 它只能在这个目录里动手
 $env:DEEPSEEK_API_KEY='sk-...'     # acp profile 默认走 deepseek-official
 node server/server.mjs
 ```
 
 用别的 OpenAI 兼容网关就看 `server/dsh-acp.patch.yml`，带上
-`FEIYU_DSH_PATCH` / `FEIYU_DSH_BASE_URL` / `FEIYU_DSH_MODEL_NAME`。
+`MOSS_DSH_PATCH` / `MOSS_DSH_BASE_URL` / `MOSS_DSH_MODEL_NAME`。
 
 手机端：设置 → 指挥台 → 填地址（`http://<电脑IP>:8091`）和口令 → 测试连接。
 通了就可以直接聊天了：说「让电脑上的 DSH 跑一遍测试」，她自己会接这活。
 
-「它想提权时自动放行」默认关着：DSH 想动到 `FEIYU_DSH_ROOT` 外面时会被拦下来，
+「它想提权时自动放行」默认关着：DSH 想动到 `MOSS_DSH_ROOT` 外面时会被拦下来，
 她如实告诉你卡在哪。开着省事，但那条线就没有第二道门了。
 
-边界：它被 `FEIYU_DSH_ROOT` 关在一个目录里；那条通道一旦绑到局域网，同 Wi-Fi 的
-人就够得着她电脑上的 shell——所以口令别留空，用完把 `FEIYU_TOOLBOX` 关掉。
+边界：它被 `MOSS_DSH_ROOT` 关在一个目录里；那条通道一旦绑到局域网，同 Wi-Fi 的
+人就够得着她电脑上的 shell——所以口令别留空，用完把 `MOSS_TOOLBOX` 关掉。
 屏幕上看到的工具调用、命令输出都是真的，没有一条是摆样子。
 
 #### 局域网连不上？三条都做到才行
@@ -369,7 +371,7 @@ token 的地址**复制到剪贴板**。然后：设置 → 指挥台 → 「电
 
 ## 安全与边界
 
-- 仓库里 `lib/main.dart` 只保存占位符 `__FEIYU_KEY__`。CI 在存在 `FEIYU_KEY` secret 时注入；本地 Web 构建不注入，首次运行在设置里手填 Key。
+- 仓库里 `lib/main.dart` 只保存占位符 `__MOSS_KEY__`。CI 在存在 `MOSS_KEY` secret 时注入；本地 Web 构建不注入，首次运行在设置里手填 Key。
 - 把 Web 目录部署到公网前，务必改成运行时输入 Key，否则等于公开你的 Key。
 - 自动记忆会产生额外模型调用（每 3 轮一次，很短），可在设置里关闭。
 

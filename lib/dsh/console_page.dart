@@ -8,7 +8,7 @@ import 'toolbox.dart';
 /// 指挥台：手机上给电脑上的 DSH 派活，看着它干，需要时点头或喊停。
 ///
 /// 刻意不做成聊天：这里的每一行都是**别人电脑上真发生的事**，所以工具调用、
-/// 用量、审批都单独成条，不和她的话混在一起。她要说话，回聊天页说。
+/// 用量、审批都单独成条，不和他的话混在一起。他要说话，回聊天页说。
 class DshConsolePage extends StatefulWidget {
   const DshConsolePage({super.key, required this.baseUrl, required this.token, this.client});
 
@@ -206,7 +206,7 @@ class _DshConsolePageState extends State<DshConsolePage> {
         ),
         actions: <Widget>[
           IconButton(
-            tooltip: _showThoughts ? '不看她怎么想' : '看她在想什么',
+            tooltip: _showThoughts ? '不看他怎么想' : '看他在想什么',
             onPressed: () => setState(() => _showThoughts = !_showThoughts),
             icon: Icon(
               _showThoughts ? Icons.psychology_alt_outlined : Icons.psychology_outlined,

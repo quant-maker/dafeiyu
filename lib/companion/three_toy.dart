@@ -4,8 +4,8 @@
 /// 亚克力磨砂质感），并且他电脑没显卡——所以图不能靠 ComfyUI，得靠手机 GPU。
 ///
 /// 两个麻烦点，这里一起解决：
-/// 1. 她的手办 HTML 是一段字符串（iframe srcdoc / WebView loadHtmlString），
-///    相对路径引不到脚本。→ 存的时候只写占位符 `<!--FEIYU_THREE-->`，
+/// 1. 他的手办 HTML 是一段字符串（iframe srcdoc / WebView loadHtmlString），
+///    相对路径引不到脚本。→ 存的时候只写占位符 `<!--MOSS_THREE-->`，
 ///    渲染前把脚本源码内联进去。
 /// 2. 从零写 three.js 一定是灰底方块。→ 给一份能直接抄的展示台模板：
 ///    转台、三点光、环境反射、软阴影、色调映射、拖拽旋转缩放。
@@ -13,8 +13,8 @@ library;
 
 import 'package:flutter/services.dart' show rootBundle;
 
-/// 她在 HTML 里写这一行，渲染时会被替换成 three.js 的源码。
-const String kThreeMarker = '<!--FEIYU_THREE-->';
+/// 他在 HTML 里写这一行，渲染时会被替换成 three.js 的源码。
+const String kThreeMarker = '<!--MOSS_THREE-->';
 
 /// three.js 脚本的 asset 路径（r157，UMD 构建，MIT）。
 const String kThreeAsset = 'assets/vendor/three.min.js';
@@ -32,11 +32,11 @@ Future<String> loadThreeSource() async {
   return source;
 }
 
-/// 真的用得上 three.js 吗（她写了 THREE. 或占位符）。
+/// 真的用得上 three.js 吗（他写了 THREE. 或占位符）。
 bool usesThree(String html) =>
     html.contains(kThreeMarker) || RegExp(r'\bTHREE\s*\.').hasMatch(html);
 
-/// 把占位符换成脚本源码。没有占位符就原样返回（她可能没用 three.js）。
+/// 把占位符换成脚本源码。没有占位符就原样返回（他可能没用 three.js）。
 String inlineThree(String html, String source) {
   if (!html.contains(kThreeMarker)) return html;
   final String tag = '<script>\n$source\n</script>';
@@ -45,7 +45,7 @@ String inlineThree(String html, String source) {
 
 /// 起手模板：一套调好的潮玩展示台。
 ///
-/// 她要做的只有两件事：`spec()` 里写零件的尺寸/颜色，`build()` 里把零件拼起来。
+/// 他要做的只有两件事：`spec()` 里写零件的尺寸/颜色，`build()` 里把零件拼起来。
 /// 光、反射、阴影、转台、交互都已经就位。
 const String kThreeToyTemplate = '''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -145,7 +145,7 @@ $kThreeMarker
   contact.rotation.x=-Math.PI/2; contact.position.y=0.004; contact.receiveShadow=true;
   scene.add(contact);
 
-  // ---- 材质速查：她照着用，别自己乱调 ----
+  // ---- 材质速查：他照着用，别自己乱调 ----
   const MAT={
     vinyl:(c)=>new THREE.MeshStandardMaterial({color:c,roughness:0.55,metalness:0.02}), // 磨砂搪胶
     gloss:(c)=>new THREE.MeshStandardMaterial({color:c,roughness:0.16,metalness:0.05}), // 亮面亚克力
@@ -154,7 +154,7 @@ $kThreeMarker
               transmission:0.75,thickness:0.6,transparent:true,opacity:0.9}),        // 透明件
   };
 
-  // ===== 她要改的只有这一段：把零件拼成一个东西 =====
+  // ===== 他要改的只有这一段：把零件拼成一个东西 =====
   const figure=new THREE.Group();
 
   function part(geometry,material,x,y,z,rot){

@@ -18,7 +18,7 @@ class UsageMeter {
     this.requestsTotal = 0,
   }) : day = day ?? DateTime.now();
 
-  static const String storageKey = 'feiyu.usage.v1';
+  static const String storageKey = 'moss.usage.v1';
 
   DateTime day;
   int inToday;

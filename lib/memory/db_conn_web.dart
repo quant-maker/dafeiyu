@@ -7,7 +7,7 @@ import 'db.dart';
 /// `tools/fetch-web-assets.ps1` 放进 web/（换了 drift 版本要重跑一次）。
 Future<MemoryDb> openMemoryDb() async {
   final result = await WasmDatabase.open(
-    databaseName: 'feiyu_memory',
+    databaseName: 'moss_memory',
     sqlite3Uri: Uri.parse('sqlite3.wasm'),
     driftWorkerUri: Uri.parse('drift_worker.js'),
   );

@@ -120,7 +120,7 @@ class HeartbeatState {
   })  : day = day ?? _midnight(DateTime.now()),
         voices = voices ?? <String, KnownVoice>{};
 
-  static const String key = 'feiyu.heartbeat.v1';
+  static const String key = 'moss.heartbeat.v1';
 
   /// How many distinct names to keep around.
   static const int maxVoices = 40;

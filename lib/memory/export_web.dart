@@ -8,7 +8,7 @@ Future<String?> saveMemoryExport(String json, {String? name}) async {
     final DateTime now = DateTime.now();
     String two(int v) => v.toString().padLeft(2, '0');
     final String fallback =
-        'feiyu-memory-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}';
+        'moss-memory-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}';
     final String base = name ?? fallback;
     final String filename = '$base.json';
     final html.Blob blob = html.Blob(<Object>[json], 'application/json');

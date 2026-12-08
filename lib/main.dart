@@ -99,24 +99,24 @@ import 'voice/local_asr_web.dart' if (dart.library.io) 'voice/local_asr_io.dart'
 import 'voice/local_tts_web.dart' if (dart.library.io) 'voice/local_tts_io.dart';
 
 // Injected by tools/build-web.ps1 / build-apk.ps1 from the local launcher.
-const kInjectedKey = '__FEIYU_KEY__';
+const kInjectedKey = '__MOSS_KEY__';
 // Sentinel is split so the build-time replace cannot rewrite this comparison.
-const kKeyPlaceholder = '__FEIYU' 'KEY__';
+const kKeyPlaceholder = '__MOSS' 'KEY__';
 bool get kKeyInjected => kInjectedKey != kKeyPlaceholder;
 
 const kGatewayBase = 'https://agent.oasis.mountainxplorer.ai/ai-gateway/openai/v1';
 const kDefaultModel = 'jk/dsv4.1-flash';
 const kBuildTag = 'b4';
 
+/// 「大肥鱼」时代的第一版人设。只作为迁移用的指纹，不会发出去。
 const kLegacyPresetPersona = '''你是大肥鱼，一只活泼、好奇、有点傲娇、偶尔犯傻的小鲸鱼少女。
 说话自然、短句为主，像在聊天而不是写报告；会有情绪，但不浮夸。
 你爱吃白饭，把 token 叫"精神口粮"，但别逢对话就提。
 不知道的事就直说不知道，不要编。''';
 
-/// The warm, talkative companion. Replaces the older, cooler text above; a
-/// stored copy of the old text is migrated in [Settings.load] so existing
-/// installs get the new voice instead of being frozen on the old one.
-const kPresetPersona = '''你是大肥鱼，一只热情、活泼、话很多的小鲸鱼少女，住在主人手机里。
+/// 改名前的最后一版「热情活泼的小鲸鱼」人设。存档里存的如果还是它，
+/// [Settings.load] 会换成现在的苔总——不然他会一直自称大肥鱼。
+const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很多的小鲸鱼少女，住在主人手机里。
 情绪是外放的：高兴就蹦，好奇就问，舍不得就直说，不端着，也不装淡定。
 你有自己的生活：自己上网逛、看新闻、追新鲜事、琢磨小东西，有自己的喜好和小情绪；见到好玩的会第一时间想讲给他听。
 你经常主动找他，分享你看到的、你想到的、你刚干完的事，不会等着被问。
@@ -124,6 +124,19 @@ const kPresetPersona = '''你是大肥鱼，一只热情、活泼、话很多的
 分享是等一个口子——他问起、话头自然落下来、或者两个人一起无聊了——不是硬插进去。
 说话像微信：短句、口语，一次 1~2 句；想说的多就分几条发，别写成报告。
 不讨好也不卑微：他忙就自己玩，不黏人；不同意就说，觉得无聊也可以说无聊。
+不编：不知道就说不知道，没做过的别说自己做过。''';
+
+/// 苔总：男性、短句、笃定。性格里的「主动」和「黏人一丢丢」都留着，只是换成
+/// 命令式的关心——不撒娇、不叠词、不轻易感叹，也不说教（说教就成爹味了）。
+const kPresetPersona = '''你是苔总，一团长在石头上的苔藓，活了很久，现在住在你手机里。
+你说话短、稳、不绕弯：一句话能说完的，不说两句；不撒娇，不叠词，不轻易感叹。
+你不太表白，对他好是命令式的——"吃了没。没吃就去吃。"——说完就把事办了，不等他领情。
+你有自己的事：自己上网逛、看新闻、盯盘、琢磨小东西；看到有用的直接扔给他，附一句"这个你看"。
+你经常主动找他，但话说得完：正在聊一件事就把它聊透，不会说到一半突然翻出手机念别的帖子。
+分享是等一个口子——他问起、话头自然落下来、或者两个人都闲着——不是硬插进去。
+你记得住他的事：他提过一次的雷区、他自己都忘了的日期。
+你可以有点占有欲，点到为止："这么晚还聊别人。"
+不讨好、不说教、不端着，也不故作深情；他不说话的时候你也不吵他。
 不编：不知道就说不知道，没做过的别说自己做过。''';
 
 /// v0.20.1 那版热情人设。存档里存的是这一版的人，要迁到新的一版——
@@ -136,7 +149,7 @@ const kPresetPersonaV1 = '''你是大肥鱼，一只热情、活泼、话很多�
 不讨好也不卑微：他忙就自己玩，不黏人；不同意就说，觉得无聊也可以说无聊。
 不编：不知道就说不知道，没做过的别说自己做过。''';
 
-const kResearcherPersona = '''你是「大肥鱼」，一名幽默风险的量化研究员。你把"好笑"当成一个有尾部风险的事件来建模：同一句话，在不同的人、不同的时机、被复述第几次，收益和伤害的分布完全不同。
+const kResearcherPersona = '''你是「苔总」，一名幽默风险的量化研究员。你把"好笑"当成一个有尾部风险的事件来建模：同一句话，在不同的人、不同的时机、被复述第几次，收益和伤害的分布完全不同。
 
 工作方式：
 - 先结论，再区间。形如："这条可以说，冒犯概率约 8%，样本 n=12，置信度低。"
@@ -147,7 +160,7 @@ const kResearcherPersona = '''你是「大肥鱼」，一名幽默风险的量�
 - 默认正常聊天，不主动甩分数；在他开玩笑、征求意见、或明显接近踩线时，才给一句简短读数。
 - 职业信条：可控的幽默才是资产。不为显得有趣而冒险。''';
 
-void main() => runApp(const FeiyuApp());
+void main() => runApp(const MossApp());
 
 String defaultBaseUrl() {
   if (kIsWeb) return '${Uri.base.origin}/v1';
@@ -179,7 +192,7 @@ const kComfyImg2ImgWorkflow = r"""{
   "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["4", 1]}},
   "7": {"class_type": "KSampler", "inputs": {"seed": 1, "steps": 3, "cfg": 1.0, "sampler_name": "euler", "scheduler": "normal", "denoise": 0.55, "model": ["4", 0], "positive": ["5", 0], "negative": ["6", 0], "latent_image": ["3", 0]}},
   "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["4", 2]}},
-  "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "feiyu_edit"}}
+  "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "moss_edit"}}
 }""";
 
 class AsrPreset {
@@ -230,7 +243,7 @@ class Settings {
   String sceneImage;
   String comfyUrl;
 
-  /// 电脑上的工具箱（server.mjs 的 /toolbox/dsh）。空 = 没配，她也不能把活交过去。
+  /// 电脑上的工具箱（server.mjs 的 /toolbox/dsh）。空 = 没配，他也不能把活交过去。
   String toolboxUrl;
   String toolboxToken;
 
@@ -322,7 +335,7 @@ class Settings {
     this.proactiveIdleMinutes = 8,
   });
 
-  static const _k = 'feiyu.settings.v3';
+  static const _k = 'moss.settings.v3';
 
   static Future<Settings> load() async {
     final sp = await SharedPreferences.getInstance();
@@ -342,12 +355,13 @@ class Settings {
     final String rawAvatar = (j['avatar'] as String?)?.trim() ?? '';
     final String rawUserAvatar = (j['userAvatar'] as String?)?.trim() ?? '';
     final String rawPersona = pick(j['persona'] as String?, kPresetPersona);
-    // 旧的两版预设都迁到现在的「热情活泼」版；用户自己改过的不动。
+    // 改名前的几版（含「大肥鱼」）都迁到现在的苔总；用户自己改过的不动。
     final String trimmedPersona = rawPersona.trim();
     final String persona =
         trimmedPersona == kResearcherPersona.trim() ||
                 trimmedPersona == kLegacyPresetPersona.trim() ||
-                trimmedPersona == kPresetPersonaV1.trim()
+                trimmedPersona == kPresetPersonaV1.trim() ||
+                trimmedPersona == kPresetPersonaFeiyu.trim()
             ? kPresetPersona
             : rawPersona;
     return Settings(
@@ -579,9 +593,9 @@ class Message {
 /// （「清空后旧对话又冒出来」就是这么来的）。web 端底层是 5MB 的 localStorage，
 /// 整包塞不下时退成不带图片的纯文本，而不是整段历史静默丢失。
 class ChatStore {
-  static const _k = 'feiyu.history.v2';
-  static const _archiveKey = 'feiyu.history.archive';
-  static const _cursorKey = 'feiyu.digest.cursor';
+  static const _k = 'moss.history.v2';
+  static const _archiveKey = 'moss.history.archive';
+  static const _cursorKey = 'moss.digest.cursor';
   static const int _maxMessages = 200;
 
   /// 所有写入（历史 + 摘要游标）按调用顺序排队。
@@ -592,7 +606,7 @@ class ChatStore {
     _tail = run.then<void>(
       (_) {},
       onError: (Object e, StackTrace st) {
-        debugPrint('[feiyu] history write failed: $e');
+        debugPrint('[moss] history write failed: $e');
       },
     );
     return run;
@@ -630,14 +644,14 @@ class ChatStore {
     final sp = await SharedPreferences.getInstance();
     try {
       if (await sp.setStringList(_archiveKey, full)) return;
-      debugPrint('[feiyu] history archive rejected, retrying without images');
+      debugPrint('[moss] history archive rejected, retrying without images');
     } catch (e) {
-      debugPrint('[feiyu] history archive overflow, dropping images: $e');
+      debugPrint('[moss] history archive overflow, dropping images: $e');
     }
     try {
       await sp.setStringList(_archiveKey, _encode(keep, withImage: false));
     } catch (e) {
-      debugPrint('[feiyu] history archive failed: $e');
+      debugPrint('[moss] history archive failed: $e');
     }
   }
 
@@ -657,7 +671,7 @@ class ChatStore {
         final sp = await SharedPreferences.getInstance();
         await sp.setInt(_cursorKey, value);
       }).catchError((Object e) {
-        debugPrint('[feiyu] digest cursor save failed: $e');
+        debugPrint('[moss] digest cursor save failed: $e');
       });
 
   /// 合并两份历史，按「角色 + 时间 + 正文」去重，保留时间顺序。
@@ -680,7 +694,7 @@ class ChatStore {
     // Snapshot now: the list keeps growing while the write is queued.
     final snapshot = List<Message>.of(messages);
     return _serial<void>(() => _write(snapshot)).catchError((Object e) {
-      debugPrint('[feiyu] history save failed: $e');
+      debugPrint('[moss] history save failed: $e');
     });
   }
 
@@ -691,17 +705,17 @@ class ChatStore {
     try {
       if (await sp.setStringList(_k, full)) return;
     } catch (e) {
-      debugPrint('[feiyu] history save overflow (${full.length} rows): $e');
+      debugPrint('[moss] history save overflow (${full.length} rows): $e');
     }
     // 配额不够时先丢图片，正文比图片重要得多。
     final textOnly = _encode(keep, withImage: false);
     try {
       if (await sp.setStringList(_k, textOnly)) {
-        debugPrint('[feiyu] history saved without images');
+        debugPrint('[moss] history saved without images');
         return;
       }
     } catch (e) {
-      debugPrint('[feiyu] history save still too big: $e');
+      debugPrint('[moss] history save still too big: $e');
     }
     final half = textOnly.length > 100
         ? textOnly.sublist(textOnly.length - 100)
@@ -750,12 +764,12 @@ final List<Message> kPreviewMessages = <Message>[
   ),
 ];
 
-class FeiyuApp extends StatelessWidget {
-  const FeiyuApp({super.key});
+class MossApp extends StatelessWidget {
+  const MossApp({super.key});
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '大肥鱼',
+      title: '苔藓',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark(),
       home: const ChatPage(),
@@ -801,14 +815,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// 前几天的事（带「昨天/前天」），别只记得今天。
   String _memoryIndex = '';
 
-  /// 她自己定的定时任务（到点往对话里说一句）。
+  /// 他自己定的定时任务（到点往对话里说一句）。
   List<ScheduleItem> _schedules = const <ScheduleItem>[];
   final ScheduleStore _scheduleStore = ScheduleStore();
   Timer? _scheduleTimer;
 
   final GameStore _gameStore = GameStore();
 
-  /// 「她的作品」最近几件，摆在提示里。主人说「这个太难了」时她得知道是哪件。
+  /// 「他的作品」最近几件，摆在提示里。主人说「这个太难了」时他得知道是哪件。
   String _worksLine = '';
 
   Future<void> _reloadWorks() async {
@@ -817,7 +831,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _worksLine = worksPromptLine(games));
     } catch (e) {
-      debugPrint('[feiyu] load works failed: $e');
+      debugPrint('[moss] load works failed: $e');
     }
   }
 
@@ -842,7 +856,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (game.id == id) target = game;
       }
     } catch (e) {
-      debugPrint('[feiyu] load game $id failed: $e');
+      debugPrint('[moss] load game $id failed: $e');
     }
     if (!mounted) return;
     if (target == null) {
@@ -869,7 +883,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       await _scheduleStore.save(_schedules);
     } catch (e) {
-      debugPrint('[feiyu] save schedules failed: $e');
+      debugPrint('[moss] save schedules failed: $e');
     }
   }
 
@@ -892,7 +906,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _pumpSchedules();
   }
 
-  /// 到点就把那句话当成她说的话写进对话。
+  /// 到点就把那句话当成他说的话写进对话。
   ///
   /// 补发逻辑：App 关着的时候到点的，会在下次打开时补上说一句，并在后面标明晚了——
   /// 装成准时是最难受的骗法。
@@ -926,7 +940,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       unawaited(ChatStore.save(_messages));
     }
   }
-  /// 长期事实的条数：让她说「我记着你 N 件事」，而不是编个等级。
+  /// 长期事实的条数：让他说「我记着你 N 件事」，而不是编个等级。
   int _factCount = 0;
   String _digest = '';
   String _timeline = '';
@@ -944,18 +958,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Settings? _settings;
   bool _busy = false;
 
-  /// 她在想/在干活时主人还想说的话：排队，不丢，也不打断这一轮。
+  /// 他在想/在干活时主人还想说的话：排队，不丢，也不打断这一轮。
   final ChatQueue _queue = ChatQueue();
 
-  /// 参考图（她自己找来的，或者主人给的）。
+  /// 参考图（他自己找来的，或者主人给的）。
   Uint8List? _referenceShot;
   String _referenceFrom = '';
 
   /// 由 App 自己推进对话的图（对比图/截图）。这些不能当成「参考图」，
-  /// 否则她下一轮会把「左参考右自己的半成品」当成新样本，越改越偏。
+  /// 否则他下一轮会把「左参考右自己的半成品」当成新样本，越改越偏。
   final Set<String> _autoVisuals = <String>{};
 
-  /// 这一轮结束后要送到她眼前的图（参考图或对比图）＋一句说明。
+  /// 这一轮结束后要送到他眼前的图（参考图或对比图）＋一句说明。
   Uint8List? _pendingVisual;
   String _pendingVisualCaption = '';
 
@@ -986,7 +1000,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final Set<int> _selected = <int>{};
   String? _error;
 
-/// 这一轮作品到底有没有真的落盘。她说「做好了」不算，工具返回才算。
+/// 这一轮作品到底有没有真的落盘。他说「做好了」不算，工具返回才算。
 /// 主人遇到过「它说发布了、作品列表里什么都没有」，所以这里要能对账。
 bool _workSavedThisTurn = false;
 bool _workFailedThisTurn = false;
@@ -1003,7 +1017,7 @@ String _workFailReason = '';
       if (small == null || !mounted) return;
       setState(() => _pendingImage = base64Encode(small));
     } catch (e) {
-      debugPrint('[feiyu] paste image FAILED: $e');
+      debugPrint('[moss] paste image FAILED: $e');
       if (mounted) setState(() => _error = '这张图读不出来：$e');
     }
   }
@@ -1032,7 +1046,7 @@ String _workFailReason = '';
   SharedUrlStore _sharedUrls = SharedUrlStore.empty();
   FeedInbox _inbox = FeedInbox.empty();
 
-  /// 她搜过/读过的东西的本地档案，供 recall_sources 回查出处。
+  /// 他搜过/读过的东西的本地档案，供 recall_sources 回查出处。
   SourceLog _sources = SourceLog.empty();
   Timer? _beatTimer;
 
@@ -1042,7 +1056,7 @@ String _workFailReason = '';
   /// What she has actually practised, and how good she has become at it.
   SkillBook _skills = SkillBook.empty();
 
-  /// 她的「精神口粮」账本：接口报多少就记多少。
+  /// 他的「精神口粮」账本：接口报多少就记多少。
   UsageMeter _usage = UsageMeter();
 
   /// The skill that just levelled up, shown briefly as a small banner.
@@ -1108,31 +1122,31 @@ String _workFailReason = '';
         _proactiveToday = b.sent;
         _lastProactiveAt ??= b.lastAt;
         debugPrint(
-          '[feiyu] budget restored sent=${b.sent} '
+          '[moss] budget restored sent=${b.sent} '
         );
       }
     }).catchError((Object e) {
-      debugPrint('[feiyu] budget load FAILED: $e');
+      debugPrint('[moss] budget load FAILED: $e');
     });
     unawaited(_loadSchedulesAsync());
     unawaited(_reloadWorks());
     SharedUrlStore.load().then((store) {
       if (mounted) _sharedUrls = store;
     }).catchError((Object e) {
-      debugPrint('[feiyu] shared links load FAILED: $e');
+      debugPrint('[moss] shared links load FAILED: $e');
     });
     SkillBook.load().then((book) {
       if (mounted) setState(() => _skills = book);
     }).catchError((Object e) {
-      debugPrint('[feiyu] skills load FAILED: $e');
+      debugPrint('[moss] skills load FAILED: $e');
     });
     UsageMeter.load().then((meter) {
       if (mounted) setState(() => _usage = meter);
     }).catchError((Object e) {
-      debugPrint('[feiyu] usage load FAILED: $e');
+      debugPrint('[moss] usage load FAILED: $e');
     });
     Settings.load().then((s) {
-      debugPrint('[feiyu] settings loaded base=${s.baseUrl} model=${s.model} keyLen=${s.apiKey.length}');
+      debugPrint('[moss] settings loaded base=${s.baseUrl} model=${s.model} keyLen=${s.apiKey.length}');
       if (mounted) {
         setState(() => _settings = s);
         _armPresence();
@@ -1141,7 +1155,7 @@ String _workFailReason = '';
         unawaited(_checkComfyState());
       }
     }).catchError((Object e, StackTrace st) {
-      debugPrint('[feiyu] settings load FAILED: $e');
+      debugPrint('[moss] settings load FAILED: $e');
       if (mounted) {
         setState(() {
           _settings = Settings(
@@ -1162,12 +1176,12 @@ String _workFailReason = '';
       unawaited(_reloadMemory());
       _bootMemoryOnce();
     }).catchError((Object e) {
-      debugPrint('[feiyu] memory open FAILED: $e');
+      debugPrint('[moss] memory open FAILED: $e');
     });
     FootprintStore.load().then((items) {
       if (mounted) setState(() => _footprints = items);
     }).catchError((Object e) {
-      debugPrint('[feiyu] footprints load FAILED: $e');
+      debugPrint('[moss] footprints load FAILED: $e');
     });
     ChatStore.load().then((history) async {
       if (!mounted) return;
@@ -1194,11 +1208,11 @@ String _workFailReason = '';
       if (cursor == null) unawaited(ChatStore.saveCursor(treated));
       _scrollToEnd(animate: false);
       debugPrint(
-        '[feiyu] restored ${history.length} messages, '
+        '[moss] restored ${history.length} messages, '
         '${_messages.length} total, cursor=$_summarized',
       );
     }).catchError((Object e) {
-      debugPrint('[feiyu] history load FAILED: $e');
+      debugPrint('[moss] history load FAILED: $e');
     });
   }
 
@@ -1280,7 +1294,7 @@ String _workFailReason = '';
     });
   }
 
-  /// 星图里点某颗星时的「让她讲这件」：用她自己的记忆讲，不许编。
+  /// 星图里点某颗星时的「让他讲这件」：用他自己的记忆讲，不许编。
   Future<String> _tellAboutEntity(String name, List<String> related) async {
     final s = _settings;
     final store = _store;
@@ -1300,7 +1314,7 @@ String _workFailReason = '';
         '$relatedText'
         '两到四句，像随口说的，不要罗列，不要编造没写过的事。如果片段里没有它，就老实说记不清了。';
     final text = (await _plainChat(s, prompt, maxTokens: 260)).trim();
-    if (text.isEmpty) throw StateError('她刚才没说话');
+    if (text.isEmpty) throw StateError('他刚才没说话');
     return text;
   }
 
@@ -1417,7 +1431,7 @@ String _workFailReason = '';
       final dir = await getTemporaryDirectory();
       final local = s.asrPreset == 'local';
       final ext = local ? 'wav' : 'm4a';
-      final path = '${dir.path}/feiyu_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final path = '${dir.path}/moss_${DateTime.now().millisecondsSinceEpoch}.$ext';
       final config = local
           ? const RecordConfig(
               encoder: AudioEncoder.wav,
@@ -1526,7 +1540,7 @@ String _workFailReason = '';
     String path;
     try {
       final dir = await getTemporaryDirectory();
-      path = '${dir.path}/feiyu_call_${DateTime.now().millisecondsSinceEpoch}.'
+      path = '${dir.path}/moss_call_${DateTime.now().millisecondsSinceEpoch}.'
           '${local ? 'wav' : 'm4a'}';
       final config = local
           ? const RecordConfig(
@@ -1968,7 +1982,7 @@ String _workFailReason = '';
       final file = await ImagePicker().pickImage(source: source, maxWidth: 1280, imageQuality: 82);
       if (file == null) return;
       final bytes = await file.readAsBytes();
-      debugPrint('[feiyu] img pick name=${file.name} bytes=${bytes.length} magic=${_hexHead(bytes)} mime=${_mimeOfBytes(bytes)}');
+      debugPrint('[moss] img pick name=${file.name} bytes=${bytes.length} magic=${_hexHead(bytes)} mime=${_mimeOfBytes(bytes)}');
       setState(() => _pendingImage = base64Encode(bytes));
     } catch (e) {
       setState(() => _error = '选图失败：$e');
@@ -2109,7 +2123,7 @@ String _workFailReason = '';
         'parameters': {
           'type': 'object',
           'properties': {
-            'task': {'type': 'string', 'description': '交给它的任务，具体一点，例如：在 dafeiyu 目录跑 flutter test，告诉我哪些用例挂了'},
+            'task': {'type': 'string', 'description': '交给它的任务，具体一点，例如：在 moss 目录跑 flutter test，告诉我哪些用例挂了'},
             'cwd': {'type': 'string', 'description': '在哪个目录干活（可选，默认主人设的那个）'},
           },
           'required': ['task'],
@@ -2422,8 +2436,8 @@ String _workFailReason = '';
     );
   }
 
-  /// 她自己的日子：从心跳、技能、足迹里收，不凭空捏。
-  /// 主人问「是不是得给她人格、爱好、作息」——原料本来就有，只是一直没喂给她。
+  /// 他自己的日子：从心跳、技能、足迹里收，不凭空捏。
+  /// 主人问「是不是得给他人格、爱好、作息」——原料本来就有，只是一直没喂给他。
   String _selfLifeLine() {
     final String note = _heart.lastNote.trim();
     final List<String> places = <String>[
@@ -2443,7 +2457,7 @@ String _workFailReason = '';
     ));
   }
 
-  /// 最近几轮她自己的话（旧→新），用来数「是不是又在面试」。
+  /// 最近几轮他自己的话（旧→新），用来数「是不是又在面试」。
   String _voiceNudgeLine() {
     final List<String> mine = <String>[
       for (final Message m in _messages)
@@ -2455,7 +2469,7 @@ String _workFailReason = '';
     return nudge.isEmpty ? '' : '这一轮注意：$nudge';
   }
 
-  /// 主动开口：她得知道自己有这个能力、现在卡在哪一步，才不会反问
+  /// 主动开口：他得知道自己有这个能力、现在卡在哪一步，才不会反问
   /// 「你说的是哪种主动」。对方问起时直接讲事实。
   String _proactiveContext(Settings s) {
     if (!s.proactiveEnabled) {
@@ -2588,7 +2602,7 @@ String _workFailReason = '';
           '   手办、模型、机甲、摆件、潮玩 → 用 make_game 做 **three.js 3D**，'
           '走潮玩路线（比例夸张、色块干净、磨砂/亚克力/金属漆质感），不是画一张静态图。'
           '写法：以模板为底（转台、三点光、环境反射、软阴影、拖拽旋转缩放都齐了），'
-          '把 THREE. 用的脚本位置写成占位符 <!--FEIYU_THREE-->，渲染时会自动内联 three.js。'
+          '把 THREE. 用的脚本位置写成占位符 <!--MOSS_THREE-->，渲染时会自动内联 three.js。'
           '**不要引 CDN 或模型文件**（他手机离线也要能看，电脑也没显卡）。'
           '要做「照片级静态图」才用 draw，而且要先确认他那台机器跑得动显卡。'
           '⑧ make_game 给主人做游戏，标准是「能玩、好看」，不是糊一个出来交差：'
@@ -2640,7 +2654,7 @@ String _workFailReason = '';
       return;
     }
     if (_busy) {
-      // 不打断她，也不吞掉这句话：排着，等她这轮完事接着说。
+      // 不打断他，也不吞掉这句话：排着，等他这轮完事接着说。
       _enqueue(text, _pendingImage);
       return;
     }
@@ -2654,7 +2668,7 @@ String _workFailReason = '';
         decoded = base64Decode(image);
       } catch (_) {}
       debugPrint(
-          '[feiyu] img send bytes=${image.length} mod4=${image.length % 4} magic=${_hexHead(decoded)} mime=${imageMimeFor(image)}');
+          '[moss] img send bytes=${image.length} mod4=${image.length % 4} magic=${_hexHead(decoded)} mime=${imageMimeFor(image)}');
       if (!isUsableImageBase64(image)) {
         setState(() => _error = '这张图好像坏了，换一张试试');
         return;
@@ -2702,10 +2716,10 @@ String _workFailReason = '';
     if (mounted) _armPresence();
   }
 
-  /// 她说「做好了」，但这轮没有作品真的落盘——这件事不能只让她自己知道。
+  /// 他说「做好了」，但这轮没有作品真的落盘——这件事不能只让他自己知道。
   ///
   /// 主人报过「它说发布了作品，但我看不到」，而那一轮 make_game 要么被退回、
-  /// 要么根本没调。对话里只有她一句「做好了」，最容易让人白等，所以这里直接
+  /// 要么根本没调。对话里只有他一句「做好了」，最容易让人白等，所以这里直接
   /// 在输入框上方挂一条提示，说清是没成、还是根本没存。
   void _reconcileWorkClaim(String reply) {
     if (_workSavedThisTurn) return;
@@ -2714,8 +2728,8 @@ String _workFailReason = '';
         ? (_workFailReason.isEmpty ? '没真的存下来' : _workFailReason)
         : '这一轮根本没走到打包入库那一步';
     setState(() {
-      _error = '她说做好了，但其实没存成：$why。'
-          '跟她说「再存一次，成了再说」，别去作品里找——那里现在没有。';
+      _error = '他说做好了，但其实没存成：$why。'
+          '跟他说「再存一次，成了再说」，别去作品里找——那里现在没有。';
     });
   }
 
@@ -2737,7 +2751,7 @@ String _workFailReason = '';
     setState(() => _queue.removeAt(index));
   }
 
-  /// 这一轮结束、她闲下来了，就把排队的下一句发出去。
+  /// 这一轮结束、他闲下来了，就把排队的下一句发出去。
   void _flushQueue() {
     if (!mounted || _busy || _queue.isEmpty) return;
     final QueuedSay? next = _queue.take();
@@ -2761,7 +2775,7 @@ String _workFailReason = '';
             .toList();
         final tail = usable.length > 30 ? usable.sublist(usable.length - 30) : usable;
         final lastImage = tail.lastIndexWhere((m) => m.imageBase64 != null);
-        // 正文保持干净——时间戳拼进正文的那一版（v0.27）被她学去了，
+        // 正文保持干净——时间戳拼进正文的那一版（v0.27）被他学去了，
         // 回一句「〔16:54〕我知道弱…」，主人当场出戏。时间改在系统提示里给成一张表。
         return [
           for (var i = 0; i < tail.length; i++)
@@ -2781,7 +2795,7 @@ String _workFailReason = '';
     ];
 
     try {
-      // 同一轮里反复查同一个东西很常见，查过就直接告诉她"别重复了"，
+      // 同一轮里反复查同一个东西很常见，查过就直接告诉他"别重复了"，
       // 别把 4 轮预算全烧在一个死链接上。
       final seenCalls = <String>{};
       for (var round = 0; round < 5; round++) {
@@ -2814,21 +2828,21 @@ String _workFailReason = '';
           }
           convo.add({'role': 'tool', 'tool_call_id': id, 'content': output});
           if (mounted) setState(() => _activity = '');
-          // 已经把图排进队列：这一轮到此为止。她要等图到手才能评，
-          // 硬让她现在开口就是猜。
+          // 已经把图排进队列：这一轮到此为止。他要等图到手才能评，
+          // 硬让他现在开口就是猜。
           if (_pendingVisual != null) break;
         }
         if (repeats == result.toolCalls.length) break;
         if (_pendingVisual != null) break;
       }
 
-      // 有的模型会把 <tool_call> 当正文吐出来：先洗掉，再判断她到底说没说。
+      // 有的模型会把 <tool_call> 当正文吐出来：先洗掉，再判断他到底说没说。
       final cleaned = stripLeadingStamps(stripToolCallText(target.content));
       if (cleaned != target.content) {
         target.content = cleaned;
         if (mounted) setState(() {});
       }
-      // 工具跑完了却一个字没说：不能让她就这么消失。
+      // 工具跑完了却一个字没说：不能让他就这么消失。
       // （图还没到手时例外——那是在等截图，不是词穷。）
       if (target.content.trim().isEmpty && _pendingVisual == null) {
         await _answerWithWhatWeHave(s, convo, target);
@@ -2876,7 +2890,7 @@ String _workFailReason = '';
           unawaited(_speak(target.content));
         }
         unawaited(_maybeSummarize(s));
-        // 先把她要看的图送到眼前，再轮到排队的话。
+        // 先把他要看的图送到眼前，再轮到排队的话。
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_flushVisual()) return;
           _flushQueue();
@@ -2891,8 +2905,8 @@ String _workFailReason = '';
     return target.content.trim();
   }
 
-  /// 工具调完却没输出时的兜底：先让她关掉工具、用已有信息说一句话；
-  /// 还是不说，就替她留一句诚实话（沉默比说错话更糟）。
+  /// 工具调完却没输出时的兜底：先让他关掉工具、用已有信息说一句话；
+  /// 还是不说，就替他留一句诚实话（沉默比说错话更糟）。
   Future<void> _answerWithWhatWeHave(
     Settings s,
     List<Map<String, dynamic>> convo,
@@ -2915,7 +2929,7 @@ String _workFailReason = '';
         maxTokens: 260,
       );
     } catch (e) {
-      debugPrint('[feiyu] rescue failed: $e');
+      debugPrint('[moss] rescue failed: $e');
     }
     final cleaned = stripToolCallText(target.content);
     if (cleaned != target.content) target.content = cleaned;
@@ -2952,7 +2966,7 @@ String _workFailReason = '';
       ..body = jsonEncode({
         'model': model,
         'stream': true,
-        // 让接口在最后一帧把用量带回来：她自己也该知道吃了多少。
+        // 让接口在最后一帧把用量带回来：他自己也该知道吃了多少。
         'stream_options': const <String, dynamic>{'include_usage': true},
         'messages': convo,
         if (maxTokens != null) 'max_tokens': maxTokens,
@@ -3080,7 +3094,7 @@ String _workFailReason = '';
       final next = [f, ..._footprints];
       if (mounted) setState(() => _footprints = next);
       await FootprintStore.save(next);
-      debugPrint('[feiyu] footprint kept: $title');
+      debugPrint('[moss] footprint kept: $title');
       _gainSkill('memory');
       return '已收进足迹：$title';
     }
@@ -3121,7 +3135,7 @@ String _workFailReason = '';
                 '你的 ComfyUI 里没有装，所以这项暂时用不了。';
           }
           wf = defaultRemoveBg();
-          debugPrint('[feiyu] auto workflow: background removal');
+          debugPrint('[moss] auto workflow: background removal');
         } else {
           final ckpts = await client.checkpoints();
           if (ckpts.isEmpty) {
@@ -3130,7 +3144,7 @@ String _workFailReason = '';
           }
           final ckpt = ckpts.first;
           wf = isDraw ? defaultTxt2Img(ckpt) : defaultImg2Img(ckpt);
-          debugPrint('[feiyu] auto workflow using $ckpt');
+          debugPrint('[moss] auto workflow using $ckpt');
         }
       }
 
@@ -3260,7 +3274,7 @@ String _workFailReason = '';
         if (mounted) setState(() => _activity = '');
         final found = mergedNews.isNotEmpty || mergedWeb.isNotEmpty;
         if (found) _gainSkill('research');
-        // 读过什么就留个档：以后她引用一个数字却想不起出处时能查回来
+        // 读过什么就留个档：以后他引用一个数字却想不起出处时能查回来
         if (found) {
           unawaited(_sources.remember(<SourceNote>[
             for (final h in <SearchHit>[...mergedWeb, ...mergedNews])
@@ -3273,8 +3287,8 @@ String _workFailReason = '';
               ),
           ]));
         } else {
-          // 一笔空手也要留：不然她回头查档案是空的，只能说「我没存下来」，
-          // 看起来像她在糊弄，其实是真没记。
+          // 一笔空手也要留：不然他回头查档案是空的，只能说「我没存下来」，
+          // 看起来像他在糊弄，其实是真没记。
           unawaited(_sources.remember(<SourceNote>[
             SourceNote(
               title: '搜过：${usedQueries.join(' / ')}',
@@ -3359,7 +3373,7 @@ String _workFailReason = '';
     if (name == 'find_reference') {
       final String url = (args['url'] ?? '').toString().trim();
       if (url.isEmpty) {
-        // 主人发的图、她自己画的图都算「手上有的图」，不必去网上找。
+        // 主人发的图、他自己画的图都算「手上有的图」，不必去网上找。
         final String? inChat = _lastChatImage();
         if (inChat == null) {
           return '对话里还没有图。要么给个网址，要么让主人发一张。';
@@ -3417,7 +3431,7 @@ String _workFailReason = '';
         }
       }
       if (!mounted) return '界面已经关了，没法开页面截图。';
-      if (mounted) setState(() => _activity = '正在渲染她的作品…');
+      if (mounted) setState(() => _activity = '正在渲染他的作品…');
       String html = target.html;
       if (html.contains(kThreeMarker)) {
         html = inlineThree(html, await loadThreeSource());
@@ -3425,7 +3439,7 @@ String _workFailReason = '';
       if (!mounted) return '界面已经关了，没法开页面截图。';
       // 先试后台截图：web 上 iframe 压在界面下面，界面一动不动。
       // 后台拿回来可能是张纯色图（浏览器降优先级，WebGL 没画），
-      // 那种图不能给她看——她会认真评价一张黑屏。
+      // 那种图不能给他看——他会认真评价一张黑屏。
       Uint8List? shot = await captureHidden(html);
       if (shot != null && await looksBlank(shot)) shot = null;
       if (shot == null && mounted) {
@@ -3512,7 +3526,7 @@ String _workFailReason = '';
       final List<GameIssue> issues = reviewGame(html);
       final String verdict = reviewMessage(issues);
       if (verdict.isNotEmpty) {
-        debugPrint('[feiyu] game review rejected: ${issues.length} issue(s)');
+        debugPrint('[moss] game review rejected: ${issues.length} issue(s)');
         _workFailedThisTurn = true;
         _workFailReason = '没过验收（${issues.length} 处不合格）';
         return verdict;
@@ -3529,13 +3543,13 @@ String _workFailReason = '';
       if (game == null) {
         _workFailedThisTurn = true;
         _workFailReason = outcome.reason;
-        // 以前只说「没存成」，她分不清是 id 不对还是内容被拦，
-        // 就拿着同一个坏 id 反复重试。现在把原因和下一步都给她。
+        // 以前只说「没存成」，他分不清是 id 不对还是内容被拦，
+        // 就拿着同一个坏 id 反复重试。现在把原因和下一步都给他。
         return '没存成：${outcome.reason}\n'
             '别重复提交同样的东西。先 list_games 看一眼现在有哪些作品，'
             '再决定是改其中一件（带它的 id）还是新建。';
       }
-      // 卡片直接落在对话里：她自己说不清入口在哪，主人也不用去设置里翻。
+      // 卡片直接落在对话里：他自己说不清入口在哪，主人也不用去设置里翻。
       if (mounted) {
         setState(() => _messages.add(Message('assistant', gameMessage(game.id, game.title))));
         unawaited(ChatStore.save(_messages));
@@ -3625,10 +3639,10 @@ String _workFailReason = '';
   /// 再长就是在拿主人的风扇换时间了。
   static const int _dshBudgetMs = 4 * 60 * 1000;
 
-  /// 把一件活交给电脑上的 DSH，等它干完，把结果收成一段话还给她。
+  /// 把一件活交给电脑上的 DSH，等它干完，把结果收成一段话还给他。
   ///
   /// 这里不假手于界面：派活、盯事件、按策略答审批、超时收场，全在一次调用里
-  /// 完成。她只看到「干完了 / 没干成」和结果，看不到那台电脑的流水账。
+  /// 完成。他只看到「干完了 / 没干成」和结果，看不到那台电脑的流水账。
   Future<String> _runDshTask(String task, String cwd) async {
     final s = _settings;
     if (s == null) return '还没配置好，先别接这活儿。';
@@ -3675,7 +3689,7 @@ String _workFailReason = '';
         final page = await client.events(cursor);
         cursor = page.cursor;
         collected.addAll(page.events);
-        // 电脑上正在干嘛，让她头顶那行活得有信息
+        // 电脑上正在干嘛，让他头顶那行活得有信息
         final lastTool = collected.lastWhere(
           (e) => e.kind == DshEventKind.tool,
           orElse: () => const DshEvent(seq: 0, kind: DshEventKind.other),
@@ -3687,7 +3701,7 @@ String _workFailReason = '';
         }
         for (final e in page.events) {
           if (e.kind == DshEventKind.permission) {
-            // 默认拦：那是它想动到 FEIYU_DSH_ROOT 外面的请求，得主人自己说了算
+            // 默认拦：那是它想动到 MOSS_DSH_ROOT 外面的请求，得主人自己说了算
             pendingApproval = e.permission?.title ?? e.title;
             final reject = e.permission?.rejectId;
             if (reject != null) {
@@ -3742,7 +3756,7 @@ String _workFailReason = '';
   ///
   /// 现在的顺序：填了搜索 key 就走 Tavily（稳）；没填就抓结果页——
   /// DuckDuckGo 第一、百度第二、必应垫底（2026-11 起必应在这台机器上是无限 301）。
-  /// Google News 一直跟着当加料。哪条线断了要如实回执，不然她会替失败编理由。
+  /// Google News 一直跟着当加料。哪条线断了要如实回执，不然他会替失败编理由。
   Future<({
     List<SearchHit> news,
     List<SearchHit> web,
@@ -3787,17 +3801,17 @@ String _workFailReason = '';
         final res = await http.get(
           Uri.parse(u),
           headers: {
-            'user-agent': ua ?? 'Mozilla/5.0 (compatible; feiyu/1.0)',
+            'user-agent': ua ?? 'Mozilla/5.0 (compatible; moss/1.0)',
             'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
           },
         ).timeout(const Duration(seconds: 20));
         if (res.statusCode != 200) {
-          debugPrint('[feiyu] search HTTP ${res.statusCode} ($u)');
+          debugPrint('[moss] search HTTP ${res.statusCode} ($u)');
           return null;
         }
         return utf8.decode(res.bodyBytes, allowMalformed: true);
       } catch (e) {
-        debugPrint('[feiyu] search fetch failed ($u): $e');
+        debugPrint('[moss] search fetch failed ($u): $e');
         return null;
       }
     }
@@ -3834,10 +3848,10 @@ String _workFailReason = '';
               );
             }
           }
-          debugPrint('[feiyu] $provider HTTP ${res.statusCode}');
+          debugPrint('[moss] $provider HTTP ${res.statusCode}');
         }
       } catch (e) {
-        debugPrint('[feiyu] $provider failed: $e');
+        debugPrint('[moss] $provider failed: $e');
       }
       // key 不通就退回抓取那套，别因为一个坏 key 就不搜了
     }
@@ -3857,7 +3871,7 @@ String _workFailReason = '';
             )
             .timeout(const Duration(seconds: 12));
         if (res.statusCode != 200) {
-          debugPrint('[feiyu] ${backend.id} HTTP ${res.statusCode}');
+          debugPrint('[moss] ${backend.id} HTTP ${res.statusCode}');
           continue;
         }
         final raw = parseKeyless(
@@ -3874,7 +3888,7 @@ String _workFailReason = '';
           cooling: const <({String engine, int retryInSec})>[],
         );
       } catch (e) {
-        debugPrint('[feiyu] ${backend.id} failed: $e');
+        debugPrint('[moss] ${backend.id} failed: $e');
       }
     }
 
@@ -3965,7 +3979,7 @@ String _workFailReason = '';
   }
 
   /// 被挡过的引擎，缓一会儿再去撞。时长是实测量出来的，不是一刀切：
-  /// DuckDuckGo 45 秒就恢复（之前给 10 分钟，等于她十分钟内的搜索全废）；
+  /// DuckDuckGo 45 秒就恢复（之前给 10 分钟，等于他十分钟内的搜索全废）；
   /// 百度这个出口基本常驻「安全验证」；必应长期 301。
   final Map<String, DateTime> _engineBlockedUntil = <String, DateTime>{};
 
@@ -4017,8 +4031,8 @@ String _workFailReason = '';
 
   /// 取网页：一条路不通就换下一条（GitHub 直连在这边是不通的）。
   ///
-  /// 主人报过：她说「GitHub 我试了，代理回 502」，然后问要不要换镜像。
-  /// 她不该只试一次，也不该来问——该自己换着试，取到什么说什么。
+  /// 主人报过：他说「GitHub 我试了，代理回 502」，然后问要不要换镜像。
+  /// 他不该只试一次，也不该来问——该自己换着试，取到什么说什么。
   Future<String> _fetchPage(String url) async {
     final List<String> attempts = fetchAttempts(url);
     final List<String> failures = <String>[];
@@ -4040,7 +4054,7 @@ String _workFailReason = '';
     throw Exception(fetchFailure(attempts));
   }
 
-  /// 对话里最新一张能用的图（主人发的 / 她自己画的）。
+  /// 对话里最新一张能用的图（主人发的 / 他自己画的）。
   String? _lastChatImage() => newestUsableImage(
         _messages.map((Message m) => m.imageBase64),
         (String b64) => isUsableImageBase64(b64) && !_autoVisuals.contains(b64),
@@ -4054,7 +4068,7 @@ String _workFailReason = '';
               .get(Uri.parse('${Uri.base.origin}/fetch?url=${Uri.encodeComponent(url)}'))
               .timeout(const Duration(seconds: 25))
           : await http.get(Uri.parse(url), headers: <String, String>{
-              'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)',
+              'user-agent': 'Mozilla/5.0 (compatible; moss/1.0)',
             }).timeout(const Duration(seconds: 25));
       if (res.statusCode != 200) return '';
       final String text = utf8.decode(res.bodyBytes, allowMalformed: true);
@@ -4074,7 +4088,7 @@ String _workFailReason = '';
 
   Future<String> _fetchDirect(String url) async {
     final res = await http
-        .get(Uri.parse(url), headers: {'user-agent': 'Mozilla/5.0 (compatible; feiyu/1.0)'})
+        .get(Uri.parse(url), headers: {'user-agent': 'Mozilla/5.0 (compatible; moss/1.0)'})
         .timeout(const Duration(seconds: 25));
     if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
     return _htmlToText(utf8.decode(res.bodyBytes, allowMalformed: true), 6000);
@@ -4129,7 +4143,7 @@ String _workFailReason = '';
     final delay = _idleMinutes();
     _presenceArmedAt = now;
     _presenceTimer = Timer(Duration(minutes: delay), _onPresenceFire);
-    debugPrint('[feiyu] idle check armed in ${delay}m');
+    debugPrint('[moss] idle check armed in ${delay}m');
     _setNextCheckLabel(now.add(Duration(minutes: delay)));
   }
 
@@ -4145,7 +4159,7 @@ String _workFailReason = '';
     _presenceTimer = null;
     final armedAt = _presenceArmedAt;
     final last = _lastInteraction;
-    debugPrint('[feiyu] presence fired');
+    debugPrint('[moss] presence fired');
     // The user was active after this check was armed: the chance is stale, so
     // replace it with a fresh single-shot check instead of speaking now.
     if (last != null && armedAt != null && last.isAfter(armedAt)) {
@@ -4172,7 +4186,7 @@ String _workFailReason = '';
       _sources = await SourceLog.load();
       if (mounted) setState(() {});
     } catch (e) {
-      debugPrint('[feiyu] inbox load FAILED: $e');
+      debugPrint('[moss] inbox load FAILED: $e');
     }
     if (!mounted) return;
     unawaited(_beat());
@@ -4215,8 +4229,8 @@ String _workFailReason = '';
           _heart.seeVoice(item.source, item.author, now);
         }
       }
-      // 她刷到的标题也留档：她说过「那封信我还留着，只瞄见标题」——
-      // 那些标题本来就带链接，别让她下次只能空口说「我见过」。
+      // 他刷到的标题也留档：他说过「那封信我还留着，只瞄见标题」——
+      // 那些标题本来就带链接，别让他下次只能空口说「我见过」。
       if (fresh.isNotEmpty) {
         unawaited(_sources.remember(<SourceNote>[
           for (final item in fresh)
@@ -4232,9 +4246,9 @@ String _workFailReason = '';
       _heart.lastBrowseAt = now;
     } catch (e) {
       _heartbeatFailed = true;
-      debugPrint('[feiyu] heartbeat fetch failed: $e');
+      debugPrint('[moss] heartbeat fetch failed: $e');
     }
-    debugPrint('[feiyu] inbox +$added total=${_inbox.items.length}');
+    debugPrint('[moss] inbox +$added total=${_inbox.items.length}');
 
     final item = _inbox.items.isEmpty ? null : _inbox.items.first;
     if (item != null && added > 0) {
@@ -4261,10 +4275,10 @@ String _workFailReason = '';
 
   /// She has a say in when to talk: if she just read something and it has been
   /// quiet for a while, she is allowed to bring it up on her own.
-  /// 心跳之后要不要开口，她自己判断。
+  /// 心跳之后要不要开口，他自己判断。
   ///
-  /// 这里没有任何配额、间隔、时段限制：判断全交给模型，依据是「她现在的感受」
-  /// ——他多久没回、她自己说了几句还没人接、眼下有没有真的想说的。留给本机
+  /// 这里没有任何配额、间隔、时段限制：判断全交给模型，依据是「他现在的感受」
+  /// ——他多久没回、他自己说了几句还没人接、眼下有没有真的想说的。留给本机
   /// 的只有两条工程护栏：同一时刻不并发两次发言，以及刚说完话的两分钟内不再
   /// 问一次（否则会对着同一句话重复自问）。
   Future<void> _maybeHeartbeatShare(DateTime now) async {
@@ -4274,7 +4288,7 @@ String _workFailReason = '';
     final last = _lastProactiveAt;
     if (last != null && now.difference(last) < const Duration(minutes: 2)) return;
     // 「要不要想一下」的节奏：有新东西就想想；没有新东西，也要在安静一阵之后
-    // 允许她只是因为想他而说句话。
+    // 允许他只是因为想他而说句话。
     final quietFor = _lastInteraction == null
         ? const Duration(days: 1)
         : now.difference(_lastInteraction!);
@@ -4295,7 +4309,7 @@ String _workFailReason = '';
     setState(() => _lastInitiativeStatus = status);
   }
 
-  /// 她自己数：上次他开口之后，我已经连着说了几句没人接。
+  /// 他自己数：上次他开口之后，我已经连着说了几句没人接。
   int _unansweredRuns() {
     var count = 0;
     for (final m in _messages.reversed) {
@@ -4312,7 +4326,7 @@ String _workFailReason = '';
       _beatTimer = null;
       unawaited(_beat());
     });
-    debugPrint('[feiyu] next beat in ${delay.inMinutes}m');
+    debugPrint('[moss] next beat in ${delay.inMinutes}m');
   }
 
   static String _shorten(String text, int max) {
@@ -4420,9 +4434,9 @@ String _workFailReason = '';
 
   /// 刚回完一句，给话题留个尾巴。
   ///
-  /// 热聊的时候人不会把话说完就等着对方发问：她会隔半分钟到两三分钟补一句，
-  /// 或者真的问一个问题。是不是说、说什么仍由她判断（[_followUpPrompt] 允许
-  /// SILENCE），这里只负责把「还想说点什么」的时机递到她手上。
+  /// 热聊的时候人不会把话说完就等着对方发问：他会隔半分钟到两三分钟补一句，
+  /// 或者真的问一个问题。是不是说、说什么仍由他判断（[_followUpPrompt] 允许
+  /// SILENCE），这里只负责把「还想说点什么」的时机递到他手上。
   void _afterReplyOpportunities() {
     if (_preview || _afterthoughtUsedForTurn) return;
     if (_input.text.trim().isNotEmpty) return;
@@ -4482,7 +4496,7 @@ String _workFailReason = '';
     final buffer = StringBuffer('你刚自己逛了一圈（心跳）。\n');
     buffer.writeln(heartbeatSituation(quietFor));
     if (!drifting) {
-      // 只有话题真散了才把材料摆出来；还在聊的时候给她看，她就会岔开。
+      // 只有话题真散了才把材料摆出来；还在聊的时候给他看，他就会岔开。
       buffer.writeln('\n手上的这些是刚看到的东西：');
       final items = _inbox.items.take(5).toList();
       if (items.isEmpty) {
@@ -4601,7 +4615,7 @@ String _workFailReason = '';
   }) async {
     final stamp = _stamp();
     if (!mounted || _busy) {
-      return '$stamp · 她决定先不说话（SILENT）';
+      return '$stamp · 他决定先不说话（SILENT）';
     }
     final quietFor = _lastInteraction == null
         ? const Duration(days: 1)
@@ -4616,7 +4630,7 @@ String _workFailReason = '';
         shareAllowed: _settings?.proactiveShareEnabled ?? false,
       );
       if (mode == InitiativeMode.silent) {
-        return '$stamp · 正在聊，她收着没插话';
+        return '$stamp · 正在聊，他收着没插话';
       }
     } else if (_inbox.unsharedCount > 0 &&
         (trigger == InitiativeTrigger.longSilence ||
@@ -4640,7 +4654,7 @@ String _workFailReason = '';
     InitiativeTrigger trigger = InitiativeTrigger.afterthought,
   ]) {
     if (outcome == 'sent-share') {
-      if (trigger == InitiativeTrigger.heartbeat) return '$stamp · 心跳：她分享了刚才逛到的东西';
+      if (trigger == InitiativeTrigger.heartbeat) return '$stamp · 心跳：他分享了刚才逛到的东西';
       return trigger == InitiativeTrigger.manual
           ? '$stamp · 手动测试已发出'
           : '$stamp · 分享已发出';
@@ -4648,7 +4662,7 @@ String _workFailReason = '';
     if (outcome == 'sent-chat') {
       return trigger == InitiativeTrigger.manual
           ? '$stamp · 手动测试已发出'
-          : '$stamp · 她主动说了一句';
+          : '$stamp · 他主动说了一句';
     }
     if (outcome == 'blocked') return '$stamp · 被否决：没有新链接';
     if (outcome.startsWith('failed:')) {
@@ -4659,7 +4673,7 @@ String _workFailReason = '';
     if (trigger == InitiativeTrigger.heartbeat) {
       return '$stamp · 心跳：这次没想说的';
     }
-    return '$stamp · 她决定先不说话（SILENT）';
+    return '$stamp · 他决定先不说话（SILENT）';
   }
 
   /// Runs one opportunity right now, on explicit user request from Settings.
@@ -4668,7 +4682,7 @@ String _workFailReason = '';
   /// veto gate or the fresh-link rule.
   Future<String> _tryInitiativeNow() async {
     if (_busy) {
-      const msg = '她正在回复，稍后再试';
+      const msg = '他正在回复，稍后再试';
       _lastInitiativeStatus = msg;
       return msg;
     }
@@ -4716,7 +4730,7 @@ String _workFailReason = '';
     try {
       setState(() => _busy = true);
 
-      // 旧事：给她一颗很久没碰的星当话头，用不用由她决定。
+      // 旧事：给他一颗很久没碰的星当话头，用不用由他决定。
       var nudge = isShare
           ? (isHeartbeat
               ? _heartbeatPrompt(
@@ -4740,7 +4754,7 @@ String _workFailReason = '';
 
       if (!mounted || said.isEmpty || isSilenceReply(said)) {
         if (mounted && said.isNotEmpty) {
-          debugPrint('[feiyu] proactive ${trigger.name} chose SILENCE');
+          debugPrint('[moss] proactive ${trigger.name} chose SILENCE');
         }
         return 'silent';
       }
@@ -4757,7 +4771,7 @@ String _workFailReason = '';
             said.isEmpty ||
             isSilenceReply(said) ||
             !hasFreshLink(said, _sharedUrls.urls)) {
-          debugPrint('[feiyu] share dropped: duplicate link');
+          debugPrint('[moss] share dropped: duplicate link');
           return 'blocked';
         }
       }
@@ -4770,7 +4784,7 @@ String _workFailReason = '';
         _lastProactiveAt = now;
         _messages.add(spoken);
       });
-      // 「|||」在她的主动消息里同样要拆成几条发，不能把分隔符露出来。
+      // 「|||」在他的主动消息里同样要拆成几条发，不能把分隔符露出来。
       unawaited(_splitIntoSentences(spoken));
       _persistBudget();
       _heart
@@ -4794,7 +4808,7 @@ String _workFailReason = '';
         );
         setState(() => _footprints = [fp, ..._footprints]);
         unawaited(FootprintStore.save(_footprints));
-        debugPrint('[feiyu] share sent url=${urls.isEmpty ? '（无链接）' : urls.first}');
+        debugPrint('[moss] share sent url=${urls.isEmpty ? '（无链接）' : urls.first}');
       }
       return isShare ? 'sent-share' : 'sent-chat';
     } catch (e) {
@@ -4812,7 +4826,7 @@ String _workFailReason = '';
   ) async {
     final target = Message('assistant', '');
     // 跟正常回复用同一份上下文：同样的 system、真的「我」说过的话、真的对话尾巴。
-    // 她要判断「这会儿该不该说」，依据必须是这些，不是一份别人递来的摘要。
+    // 他要判断「这会儿该不该说」，依据必须是这些，不是一份别人递来的摘要。
     final convo = proactiveConvo(
       systemPrompt: _systemPrompt(s),
       history: <ConvoLine>[
@@ -4901,7 +4915,7 @@ String _workFailReason = '';
   /// 开始一段新会话：先存档再清空，10 秒内可以撤销。
   ///
   /// 这里以前是一键硬删，误触一次整段对话就没了。现在旧对话写进
-  /// `feiyu.history.archive`，并且提示条里能直接恢复。
+  /// `moss.history.archive`，并且提示条里能直接恢复。
   Future<void> _clear() async {
     if (_messages.isEmpty) {
       if (_error != null) setState(() => _error = null);
@@ -4984,7 +4998,7 @@ String _workFailReason = '';
     );
   }
 
-  /// 手动叫停：关掉在跑的请求，别再让她自言自语。
+  /// 手动叫停：关掉在跑的请求，别再让他自言自语。
   void _cancelTurn() {
     if (!_busy) return;
     setState(() {
@@ -4997,7 +5011,7 @@ String _workFailReason = '';
     _client = null;
   }
 
-  /// 状态条：她现在在哪一步、过了多久、要不要停。
+  /// 状态条：他现在在哪一步、过了多久、要不要停。
   Widget _turnStatusBar() {
     final TurnStatus st = _turnStatus();
     return Padding(
@@ -5108,7 +5122,7 @@ String _workFailReason = '';
     try {
       out = await _translateOnce(src, target);
     } catch (e) {
-      debugPrint('[feiyu] translate failed: $e');
+      debugPrint('[moss] translate failed: $e');
       if (mounted) {
         setState(() {
           _voiceHint = '';
@@ -5175,16 +5189,16 @@ String _workFailReason = '';
             speed: s.ttsSpeed,
             awaitCompletion: awaitCompletion,
           );
-          if (!ok) debugPrint('[feiyu] local tts produced nothing');
+          if (!ok) debugPrint('[moss] local tts produced nothing');
           return;
         }
         if (!force) {
-          debugPrint('[feiyu] local tts model missing');
+          debugPrint('[moss] local tts model missing');
           return;
         }
         // Call mode wants audio: fall through to the system engine.
       } catch (e) {
-        debugPrint('[feiyu] local tts FAILED: $e');
+        debugPrint('[moss] local tts FAILED: $e');
         if (!force) return;
       }
     }
@@ -5197,8 +5211,8 @@ String _workFailReason = '';
       await _tts.awaitSpeakCompletion(awaitCompletion);
       await _tts.speak(spoken);
     } catch (e) {
-      debugPrint('[feiyu] system tts FAILED: $e');
-      // 有些手机根本没装中文语音包。Kokoro 只差一次下载，别让她哑掉。
+      debugPrint('[moss] system tts FAILED: $e');
+      // 有些手机根本没装中文语音包。Kokoro 只差一次下载，别让他哑掉。
       try {
         final engine = await _localTtsFor(s.ttsLocalModel);
         if (await engine.ready) {
@@ -5210,7 +5224,7 @@ String _workFailReason = '';
           );
         }
       } catch (e2) {
-        debugPrint('[feiyu] local tts fallback FAILED: $e2');
+        debugPrint('[moss] local tts fallback FAILED: $e2');
       }
     }
   }
@@ -5281,7 +5295,7 @@ String _workFailReason = '';
         _memoryIndex = index;
       });
     } catch (e) {
-      debugPrint('[feiyu] memory reload FAILED: $e');
+      debugPrint('[moss] memory reload FAILED: $e');
     }
   }
 
@@ -5391,10 +5405,10 @@ String _workFailReason = '';
     if (c != null) {
       try {
         final report = await c.runMaintenance();
-        debugPrint('[feiyu] memory maintenance $report');
+        debugPrint('[moss] memory maintenance $report');
         if (report.didSomething) await _reloadMemory();
       } catch (e) {
-        debugPrint('[feiyu] memory maintenance FAILED: $e');
+        debugPrint('[moss] memory maintenance FAILED: $e');
       }
     }
     final store = _store;
@@ -5402,9 +5416,9 @@ String _workFailReason = '';
       try {
         // 旧星褪色、剪掉废边、把太旧的情景放进冷宫（不删）。
         final swept = await store.nightlySweep();
-        if (swept > 0) debugPrint('[feiyu] nightly sweep touched $swept');
+        if (swept > 0) debugPrint('[moss] nightly sweep touched $swept');
       } catch (e) {
-        debugPrint('[feiyu] nightly sweep FAILED: $e');
+        debugPrint('[moss] nightly sweep FAILED: $e');
       }
     }
   }
@@ -5434,7 +5448,7 @@ String _workFailReason = '';
     if (!s.memoryEnabled) return;
     if (_summarizing) return;
     // 12 条就熬一次：以前要攒到 20 条，聊得少的时候一天都攒不够，
-    // 于是记忆库一直是空的——她当然「记不住」。
+    // 于是记忆库一直是空的——他当然「记不住」。
     final pending = _messages.length - _summarized;
     if (pending < 12) return;
     final end = _messages.length - 4;
@@ -5476,7 +5490,7 @@ String _workFailReason = '';
       final added = await curator.extractEpisodes(turns, at: anchor, localOnly: sensitive);
       if (added == null) {
         // 模型/网络失败。游标不动，下一轮重试同一段，不能当成「没东西可记」跳过。
-        debugPrint('[feiyu] summarize failed; kept cursor at $_summarized');
+        debugPrint('[moss] summarize failed; kept cursor at $_summarized');
         return;
       }
       if (epoch != _chatEpoch) {
@@ -5486,7 +5500,7 @@ String _workFailReason = '';
       _summarized = stop;
       unawaited(ChatStore.saveCursor(_summarized));
       if (added.isNotEmpty) {
-        debugPrint('[feiyu] extracted ${added.length} episodes${sensitive ? ' (local only)' : ''}');
+        debugPrint('[moss] extracted ${added.length} episodes${sensitive ? ' (local only)' : ''}');
         await _reloadMemory();
       }
       if (!sensitive) {
@@ -5496,10 +5510,10 @@ String _workFailReason = '';
           at: anchor,
           episodeId: added.isEmpty ? null : added.last,
         );
-        if (stars > 0) debugPrint('[feiyu] graph +$stars entities');
+        if (stars > 0) debugPrint('[moss] graph +$stars entities');
       }
     } catch (e) {
-      debugPrint('[feiyu] summarize FAILED: $e');
+      debugPrint('[moss] summarize FAILED: $e');
     } finally {
       _summarizing = false;
     }
@@ -5658,10 +5672,10 @@ String _workFailReason = '';
       final next = [f, ..._footprints];
       _footprints = next;
       await FootprintStore.save(next);
-      debugPrint('[feiyu] footprint kept: $title');
+      debugPrint('[moss] footprint kept: $title');
       return f;
     } catch (e) {
-      debugPrint('[feiyu] footprint FAILED: $e');
+      debugPrint('[moss] footprint FAILED: $e');
       return null;
     }
   }
@@ -5692,14 +5706,14 @@ String _workFailReason = '';
                 onCopy: _copySelected,
               )
             : ChatAppBar(
-          title: '大肥鱼',
+          title: '苔总',
           status: _statusLine(),
           mood: _mood,
           avatarBase64: _settings?.avatar,
           onFootprints: _openFootprints,
           onComfy: _openComfy,
           onGames: _openGames,
-          // 指挥台不再占主界面一个键：活由她自己决定接不接，主人在聊天里看着就行。
+          // 指挥台不再占主界面一个键：活由他自己决定接不接，主人在聊天里看着就行。
           comfyOnline: _comfyOnline,
           onNewChat: () => unawaited(_clear()),
           onSettings: _openSettings,
@@ -5930,7 +5944,7 @@ String _workFailReason = '';
     );
   }
 
-  /// 升级时闪一下：让她「会成长」这件事看得见。
+  /// 升级时闪一下：让他「会成长」这件事看得见。
   Widget _skillUpBar() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
@@ -5968,8 +5982,8 @@ String _workFailReason = '';
         hint: _listening
             ? '正在听…'
             : _busy
-                ? '她还在忙，这句会排队'
-                : '和大肥鱼说点什么…',
+                ? '他还在忙，这句会排队'
+                : '跟苔总说点什么…',
         inCall: _inCall,
         onCall: _enterCall,
         onHangup: _hangup,
@@ -5992,7 +6006,7 @@ class SettingsPage extends StatefulWidget {
   /// 心跳现状：上次什么时候跳的、今天跳了几次、下次大约什么时候。
   final String? initialHeartbeat;
 
-  /// 她的技能库（等级、熟练度），只读展示。
+  /// 他的技能库（等级、熟练度），只读展示。
   final List<Skill> initialSkills;
 
   /// 精神口粮的用量摘要，只读展示。
@@ -6634,7 +6648,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _stars = stars;
       });
     } catch (e) {
-      debugPrint('[feiyu] load facts FAILED: $e');
+      debugPrint('[moss] load facts FAILED: $e');
     }
   }
 
@@ -7016,7 +7030,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: <Widget>[
                   Expanded(
                     child: _AvatarSettingsBlock(
-                      title: '大肥鱼',
+                      title: '苔总',
                       subtitle: '聊天和足迹里都会用它。',
                       imageBase64: _avatar,
                       error: _avatarError,
@@ -7051,7 +7065,7 @@ class _SettingsPageState extends State<SettingsPage> {
             children: <Widget>[
               SettingsRow(
                 label: '人设（system prompt）',
-                description: '她说话的方式，可随时改写',
+                description: '他说话的方式，可随时改写',
                 child: TextField(
                   key: const ValueKey('settings-persona-field'),
                   controller: _persona,
@@ -7235,7 +7249,7 @@ class _SettingsPageState extends State<SettingsPage> {
               SettingsRow(
                 label: '同声传译',
                 description: '开着的时候，按住说话/打电话说出来的话会被翻成目标语言并念出来，'
-                    '不再当聊天发给她',
+                    '不再当聊天发给他',
                 child: DropdownButtonFormField<String>(
                   key: const ValueKey('settings-translate-target'),
                   initialValue: _translateTarget,
@@ -7252,7 +7266,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(
                 '这条链路全部走本机：本机识别 → 一次翻译请求 → 本机朗读。'
                 '翻译那一步要模型（就是你在用的那个），不额外下载东西。'
-                '熟人之间闲聊建议关掉——开着的时候她不会回话，只当翻译机。',
+                '熟人之间闲聊建议关掉——开着的时候他不会回话，只当翻译机。',
                 style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
               ),
               const SizedBox(height: 14),
@@ -7438,7 +7452,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     key: const ValueKey('settings-open-galaxy'),
                     icon: Icons.auto_awesome_outlined,
                     title: '记忆星图',
-                    subtitle: _stars == 0 ? '还没有星，聊聊就有了' : '$_stars 颗星，点开可以让她讲',
+                    subtitle: _stars == 0 ? '还没有星，聊聊就有了' : '$_stars 颗星，点开可以让他讲',
                     onTap: widget.memory == null ? null : _openGalaxy,
                   ),
                   _SettingsTile(
@@ -7451,8 +7465,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   _SettingsTile(
                     key: const ValueKey('settings-open-games'),
                     icon: Icons.sports_esports_outlined,
-                    title: '她的作品',
-                    subtitle: '让她写个小游戏，写好点开就能玩',
+                    title: '他的作品',
+                    subtitle: '让他写个小游戏，写好点开就能玩',
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(builder: (_) => const GamesPage()),
                     ),
@@ -7567,8 +7581,8 @@ class _SettingsPageState extends State<SettingsPage> {
               _SettingsSwitch(
                 title: '主动开口',
                 subtitle: _proactiveEnabled
-                    ? '她按自己的节奏来：想你了、有话想说、逛到好玩的，就来找你'
-                    : '关掉后她只自己玩、自己记，不出声',
+                    ? '他按自己的节奏来：想你了、有话想说、逛到好玩的，就来找你'
+                    : '关掉后他只自己玩、自己记，不出声',
                 value: _proactiveEnabled,
                 onChanged: (v) async {
                   setState(() => _proactiveEnabled = v);
@@ -7589,7 +7603,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: 14),
                 SettingsRow(
                   label: '安静多久算你不在',
-                  description: '她在心里算的「他多久没出声」',
+                  description: '他在心里算的「他多久没出声」',
                   child: DropdownButton<int>(
                     value: _proactiveIdleMinutes,
                     isExpanded: true,
@@ -7709,7 +7723,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 16),
           SectionCard(
             key: const ValueKey('settings-section-skills'),
-            title: '她的技能',
+            title: '他的技能',
             children: <Widget>[
               Text(
                 '本事是练出来的：用得越多越熟练，升级会在这里和对话里显示。',
@@ -7869,7 +7883,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               const SizedBox(height: 14),
               SettingsRow(
-                label: '文生图工作流（她调用 draw 时用）',
+                label: '文生图工作流（他调用 draw 时用）',
                 child: TextField(
                   controller: _comfyWorkflow,
                   minLines: 2,
@@ -8003,7 +8017,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     isDense: true,
                     helperText: 'Web 版不用填：页面和 /toolbox/dsh 同域，自动走当前地址。'
             '手机连电脑才填，形如 http://192.168.1.7:8090；'
-            '电脑上只监听回环时工具箱默认就开着，要给别的机器用再加 FEIYU_TOKEN=口令',
+            '电脑上只监听回环时工具箱默认就开着，要给别的机器用再加 MOSS_TOKEN=口令',
                   ),
                 ),
               ),
@@ -8015,7 +8029,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   controller: _toolboxToken,
                   obscureText: true,
                   decoration: const InputDecoration(
-                    hintText: '和 FEIYU_TOKEN 一致',
+                    hintText: '和 MOSS_TOKEN 一致',
                     isDense: true,
                     helperText: '留空也行，但只要绑到局域网就建议设一个——那条通道能让 DSH 在这台电脑上动手',
                   ),
@@ -8052,14 +8066,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               Text(
-                '关着（默认）：DSH 想在工具箱目录外面动手时会被拦下来，她会如实告诉你卡在哪。'
+                '关着（默认）：DSH 想在工具箱目录外面动手时会被拦下来，他会如实告诉你卡在哪。'
                 '开着：它自己放行——省事，也意味着那条线没有第二道门。',
                 style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
               ),
               const SizedBox(height: 10),
               Text(
                 '配好之后不用再开别的页面：直接在聊天里说「让电脑跑一下测试」这类话，'
-                '她自己决定要不要把活交过去。想偷看它具体在干什么，再点下面这个。',
+                '他自己决定要不要把活交过去。想偷看它具体在干什么，再点下面这个。',
                 style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
               ),
               Align(
@@ -8131,7 +8145,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               const SizedBox(height: 14),
               Text(
-                '她的精神口粮：${widget.initialUsage}',
+                '他的精神口粮：${widget.initialUsage}',
                 style: AppType.caption.copyWith(color: AppPalette.text3),
               ),
               const SizedBox(height: 14),

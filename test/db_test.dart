@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' as dr show Value;
 import 'package:drift/native.dart';
-import 'package:feiyu/memory/db.dart';
-import 'package:feiyu/memory/store.dart';
+import 'package:moss/memory/db.dart';
+import 'package:moss/memory/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/open.dart';
 
@@ -33,14 +33,14 @@ void main() {
     test('adds, edits, deletes and counts', () async {
       final s = _store();
       addTearDown(s.close);
-      await s.addFact('她喜欢在早上写代码', importance: 4);
+      await s.addFact('他喜欢在早上写代码', importance: 4);
       expect(await s.factCount(), 1);
       final added = (await s.facts()).single;
-      expect(added.content, '她喜欢在早上写代码');
+      expect(added.content, '他喜欢在早上写代码');
       expect(added.importance, 4);
 
-      await s.updateFactText(added.id, '她喜欢在凌晨写代码');
-      expect((await s.facts()).single.content, '她喜欢在凌晨写代码');
+      await s.updateFactText(added.id, '他喜欢在凌晨写代码');
+      expect((await s.facts()).single.content, '他喜欢在凌晨写代码');
 
       await s.deleteFact(added.id);
       expect(await s.factCount(), 0);
@@ -49,8 +49,8 @@ void main() {
     test('prompt skips local-only facts', () async {
       final s = _store();
       addTearDown(s.close);
-      await s.addFact('她的生日是三月十二', importance: 5);
-      await s.addFact('她的银行卡密码是六个八', importance: 5, localOnly: true);
+      await s.addFact('他的生日是三月十二', importance: 5);
+      await s.addFact('他的银行卡密码是六个八', importance: 5, localOnly: true);
       final prompt = await s.factsPrompt();
       expect(prompt, contains('生日'));
       expect(prompt, isNot(contains('密码')));
@@ -59,9 +59,9 @@ void main() {
     test('merge dedupes by substring and bumps hit count', () async {
       final s = _store();
       addTearDown(s.close);
-      await s.mergeFacts(<String>['她养了一只叫团子的猫']);
+      await s.mergeFacts(<String>['他养了一只叫团子的猫']);
       final before = (await s.facts()).single.hitCount;
-      await s.mergeFacts(<String>['她养了一只叫团子的猫']);
+      await s.mergeFacts(<String>['他养了一只叫团子的猫']);
       final facts = await s.facts();
       expect(facts.length, 1);
       expect(facts.single.hitCount, before + 1);
@@ -80,8 +80,8 @@ void main() {
     test('keeping one side of a conflict invalidates the rest', () async {
       final s = _store();
       addTearDown(s.close);
-      await s.addFact('她在杭州工作', subject: '她', predicate: '所在城市', object: '杭州');
-      await s.addFact('她在上海工作', subject: '她', predicate: '所在城市', object: '上海');
+      await s.addFact('他在杭州工作', subject: '他', predicate: '所在城市', object: '杭州');
+      await s.addFact('他在上海工作', subject: '他', predicate: '所在城市', object: '上海');
       final all = await s.facts();
       expect(all.length, 2);
 
@@ -100,7 +100,7 @@ void main() {
       await s.addEpisode(
         at: _daysAgo(1),
         title: '改星图',
-        body: '她把记忆星图的布局从对称换成力导向，说这样看着更像星座。',
+        body: '他把记忆星图的布局从对称换成力导向，说这样看着更像星座。',
         vector: List<double>.generate(1024, (i) => i == 0 ? 1.0 : 0.0),
       );
       await s.addEpisode(at: _daysAgo(2), title: '别的', body: '随便聊了两句天气。');

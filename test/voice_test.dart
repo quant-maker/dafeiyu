@@ -1,5 +1,5 @@
-import 'package:feiyu/companion/self_life.dart';
-import 'package:feiyu/companion/voice.dart';
+import 'package:moss/companion/self_life.dart';
+import 'package:moss/companion/voice.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -41,7 +41,7 @@ void main() {
       expect(numberedStructure('我饿了。'), isFalse);
     });
 
-    test('连着追问时，当场让她闭嘴别问', () {
+    test('连着追问时，当场让他闭嘴别问', () {
       final nudge = voiceNudge(<String>[
         '你烦的是哪一点？',
         '那我不交卷了，问你一句：你几点睡的？',
@@ -50,7 +50,7 @@ void main() {
       expect(nudge, contains('连着 2 轮'));
     });
 
-    test('上一轮在自我分析，这一轮要她别体检', () {
+    test('上一轮在自我分析，这一轮要他别体检', () {
       final nudge = voiceNudge(<String>['我猜是这样：我老爱把话拆成一二三。']);
       expect(nudge, contains('别再解释你自己'));
     });
@@ -61,7 +61,7 @@ void main() {
     });
   });
 
-  group('她自己的日子', () {
+  group('他自己的日子', () {
     test('有原料就说自己的事，并提醒别只会播新闻', () {
       final line = selfLifeLine(const SelfLife(
         workingOn: '算力那笔账',

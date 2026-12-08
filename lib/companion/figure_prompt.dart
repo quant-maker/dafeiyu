@@ -60,7 +60,7 @@ String enrichFigurePrompt(String prompt, {String original = ''}) {
   return base.isEmpty ? missing.join(', ') : '$base, ${missing.join(', ')}';
 }
 
-/// 负面词：她没给就补默认那几条；给了就并进去，不覆盖。
+/// 负面词：他没给就补默认那几条；给了就并进去，不覆盖。
 String figureNegative(String negative, {String original = ''}) {
   final String base = negative.trim();
   final String signal = original.trim().isEmpty ? base : original;

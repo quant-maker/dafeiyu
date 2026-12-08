@@ -101,7 +101,7 @@ class ComfyClient {
   /// Pushes a picture into ComfyUI's input folder and returns its name, which
   /// is what a LoadImage node expects.
   Future<String> uploadImage(List<int> bytes, {String? name}) async {
-    final filename = name ?? 'feiyu_${DateTime.now().millisecondsSinceEpoch}.png';
+    final filename = name ?? 'moss_${DateTime.now().millisecondsSinceEpoch}.png';
     final req = http.MultipartRequest('POST', Uri.parse('$_base/upload/image'))
       ..files.add(http.MultipartFile.fromBytes('image', bytes, filename: filename))
       ..fields['overwrite'] = 'true';
@@ -257,7 +257,7 @@ Map<String, dynamic> defaultTxt2Img(
     },
     '9': {
       'class_type': 'SaveImage',
-      'inputs': {'images': ['8', 0], 'filename_prefix': 'feiyu'},
+      'inputs': {'images': ['8', 0], 'filename_prefix': 'moss'},
     },
   };
 }
@@ -323,7 +323,7 @@ Map<String, dynamic> defaultImg2Img(
     },
     '9': {
       'class_type': 'SaveImage',
-      'inputs': {'images': ['8', 0], 'filename_prefix': 'feiyu_edit'},
+      'inputs': {'images': ['8', 0], 'filename_prefix': 'moss_edit'},
     },
   };
 }
@@ -369,7 +369,7 @@ Map<String, dynamic> defaultRemoveBg({int size = 512, String model = 'INSPYRENET
     },
     '5': {
       'class_type': 'SaveImage',
-      'inputs': {'images': ['4', 0], 'filename_prefix': 'feiyu_cut'},
+      'inputs': {'images': ['4', 0], 'filename_prefix': 'moss_cut'},
     },
   };
 }

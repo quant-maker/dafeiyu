@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 /// 电脑上那条 `/toolbox/dsh` 通道的客户端。
 ///
 /// 协议是桥自己定的（见 `server/dsh.mjs`）：提交任务、增量拉日志、答审批、
-/// 叫停。所有解析都在这里做成纯函数，方便单测——她手机上出问题时，能只测
+/// 叫停。所有解析都在这里做成纯函数，方便单测——他手机上出问题时，能只测
 /// 这些函数而不用真开一台电脑。
 class ToolboxClient {
   ToolboxClient({required this.baseUrl, this.token = '', http.Client? client})
@@ -27,7 +27,7 @@ class ToolboxClient {
   }
 
   Map<String, String> _headers({bool json = false}) => <String, String>{
-        if (token.trim().isNotEmpty) 'x-feiyu-token': token.trim(),
+        if (token.trim().isNotEmpty) 'x-moss-token': token.trim(),
         if (json) 'content-type': 'application/json',
       };
 
@@ -350,9 +350,9 @@ class ToolboxState {
 
 /// 一次 DSH 任务的收尾报告。
 ///
-/// 她要的是「干成没有、它做了什么、结果是什么」，所以只留三样：
+/// 他要的是「干成没有、它做了什么、结果是什么」，所以只留三样：
 /// 用时的粗略感受、动过的手、它最后说的话。工具输出的细节不上桌——
-/// 那些她在手机上也没法用，塞进上下文只是浪费。
+/// 那些他在手机上也没法用，塞进上下文只是浪费。
 class DshRunReport {
   const DshRunReport({
     required this.ok,
@@ -376,7 +376,7 @@ class DshRunReport {
     if (p.contains('no api key') || p.contains('api key for provider')) {
       return '电脑上的 DSH 没有模型 key（它默认走 deepseek-official）。'
           '让主人在起 server 之前设一个 DEEPSEEK_API_KEY，'
-          '或者用 FEIYU_DSH_PATCH / FEIYU_DSH_API_KEY 指向别的网关。';
+          '或者用 MOSS_DSH_PATCH / MOSS_DSH_API_KEY 指向别的网关。';
     }
     if (p.contains('dsh') &&
         (p.contains('enoent') || p.contains('not found') || p.contains('不是内部或外部命令'))) {
@@ -388,7 +388,7 @@ class DshRunReport {
     return problem;
   }
 
-  /// 给她看的那一段话。诚实优先：没干成就说没干成，别写「大概完成了」。
+  /// 给他看的那一段话。诚实优先：没干成就说没干成，别写「大概完成了」。
   String forModel() {
     if (!ok) {
       final parts = <String>[
@@ -465,5 +465,5 @@ List<String> mergeTexts(Iterable<String> chunks) {
   return out;
 }
 
-/// 给她一次任务时用的默认话术——手机上直接打字也行，这句只做占位。
+/// 给他一次任务时用的默认话术——手机上直接打字也行，这句只做占位。
 const String defaultTaskHint = '让电脑上的 DSH 干点什么…';

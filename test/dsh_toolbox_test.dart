@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:feiyu/dsh/toolbox.dart';
+import 'package:moss/dsh/toolbox.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -141,7 +141,7 @@ void main() {
       });
       await client.state();
       expect(seen.url.toString(), 'http://192.168.1.7:8091/toolbox/dsh/state');
-      expect(seen.headers['x-feiyu-token'], 'tk');
+      expect(seen.headers['x-moss-token'], 'tk');
     });
 
     test('提交任务带上 prompt，返回任务号', () async {

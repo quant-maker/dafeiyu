@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// One thing she can actually do, and how practised she is at it.
 ///
 /// The skill set is fixed (the app knows what it can do); what grows is the
-/// experience behind each one. That is what "她会成长" means here: the visible
+/// experience behind each one. That is what "他会成长" means here: the visible
 /// number comes from real use, never from a counter that ticks by itself.
 class Skill {
   Skill({
@@ -123,7 +123,7 @@ class SkillBook {
 
   factory SkillBook.empty() => SkillBook._(defaultSkills());
 
-  static const String storageKey = 'feiyu.skills.v1';
+  static const String storageKey = 'moss.skills.v1';
 
   final List<Skill> _skills;
 

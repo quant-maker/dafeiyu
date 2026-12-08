@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 她读过的一条东西：标题、真地址、摘要（或正文开头）、当时搜的什么、什么时候。
+/// 他读过的一条东西：标题、真地址、摘要（或正文开头）、当时搜的什么、什么时候。
 class SourceNote {
   const SourceNote({
     required this.title,
@@ -51,9 +51,9 @@ class SourceNote {
   }
 }
 
-/// 她查过、读过的东西，留一份在本机，好让她回头对得上账。
+/// 他查过、读过的东西，留一份在本机，好让他回头对得上账。
 ///
-/// 这解决的问题很具体：她会说出一个数字（比如「16.9%」），过两轮却找不回
+/// 这解决的问题很具体：他会说出一个数字（比如「16.9%」），过两轮却找不回
 /// 原文，只能说「我确实见过但复现不出来」。搜索线路本来就不稳，靠再搜一遍
 /// 靠不住；把每条结果连摘要在本地留档，回头 `recall_sources` 就能查。
 ///
@@ -63,7 +63,7 @@ class SourceLog {
 
   factory SourceLog.empty() => SourceLog._(<SourceNote>[]);
 
-  static const String key = 'feiyu.sources.v1';
+  static const String key = 'moss.sources.v1';
   static const int maxItems = 240;
 
   final List<SourceNote> _items;

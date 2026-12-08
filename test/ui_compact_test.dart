@@ -1,6 +1,6 @@
-import 'package:feiyu/scene/scene_stage.dart' show SceneMood;
-import 'package:feiyu/ui/chat_app_bar.dart';
-import 'package:feiyu/ui/composer.dart';
+import 'package:moss/scene/scene_stage.dart' show SceneMood;
+import 'package:moss/ui/chat_app_bar.dart';
+import 'package:moss/ui/composer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,7 +17,7 @@ Widget _phone(Widget child, {double width = 390}) {
 }
 
 ChatAppBar _bar() => ChatAppBar(
-      title: '大肥鱼',
+      title: '苔总',
       status: '在的',
       mood: SceneMood.idle,
       onFootprints: () {},
@@ -40,7 +40,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('more-menu')), findsOneWidget);
     // 桌面上那些单独的图标不该再出现（同名的 tooltip 也不该有）
     expect(find.byTooltip('设置'), findsNothing);
-    expect(find.byTooltip('她的足迹'), findsNothing);
+    expect(find.byTooltip('他的足迹'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -54,8 +54,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('more-menu')));
     await tester.pumpAndSettle();
 
-    expect(find.text('她的足迹'), findsOneWidget);
-    expect(find.text('她的作品'), findsOneWidget);
+    expect(find.text('他的足迹'), findsOneWidget);
+    expect(find.text('他的作品'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
     expect(find.text('新会话'), findsOneWidget);
   });

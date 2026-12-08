@@ -4,7 +4,7 @@ import '../ui/tokens.dart';
 import 'db.dart';
 import 'store.dart';
 
-/// 记忆体检：一眼看出她还记得多少、有没有说法打架、哪些星快灭了。
+/// 记忆体检：一眼看出他还记得多少、有没有说法打架、哪些星快灭了。
 class MemoryHealthPage extends StatefulWidget {
   final MemoryStore store;
 
@@ -276,10 +276,10 @@ class _MemoryHealthPageState extends State<MemoryHealthPage> {
   }
 
   String _verdict(MemoryHealth h) {
-    if (h.episodes == 0) return '还没开始记。多聊几句，她会自己动笔。';
+    if (h.episodes == 0) return '还没开始记。多聊几句，他会自己动笔。';
     if (h.fullness < 0.25) return '刚起步，只记得零星几件事。';
     if (h.fullness < 0.6) return '已经在攒了，人和事开始连成片。';
-    return '记得挺厚了，日常提起的人、事、地方她基本都接得住。';
+    return '记得挺厚了，日常提起的人、事、地方他基本都接得住。';
   }
 
   Widget _card({

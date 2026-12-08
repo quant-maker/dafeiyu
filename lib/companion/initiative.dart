@@ -46,9 +46,9 @@ enum InitiativeMode { silent, chat, share }
 
 /// 心跳那一下到底该不该开口、开口算不算「分享」。
 ///
-/// 主人抱怨过：正聊着一个话题，她还在往这头塞帖子。问题不在模型，在这里——
-/// 以前只要心跳时手上有没分享过的东西就让她分享，等于每两分钟就把她拽去
-/// 换个台。人不会那样：话头还在别人手上时，她是接着聊，不是翻出手机念新闻。
+/// 主人抱怨过：正聊着一个话题，他还在往这头塞帖子。问题不在模型，在这里——
+/// 以前只要心跳时手上有没分享过的东西就让他分享，等于每两分钟就把他拽去
+/// 换个台。人不会那样：话头还在别人手上时，他是接着聊，不是翻出手机念新闻。
 ///
 /// 规则很短，而且都能讲成大白话：
 /// - 他刚说完话不久（[hotChat] 以内）——那不叫空档，闭麦；想补话是「接一句」
@@ -74,7 +74,7 @@ InitiativeMode heartbeatDecision({
 
 /// 心跳 nudge 里那半句「你现在算不算有空」怎么讲。
 ///
-/// 聊得正热的时候不能告诉她「你有一个空档」——她会照做，然后把话题岔开。
+/// 聊得正热的时候不能告诉他「你有一个空档」——他会照做，然后把话题岔开。
 String heartbeatSituation(Duration quietFor, {Duration hotChat = const Duration(minutes: 6)}) {
   if (quietFor < hotChat) return '他刚说完话，你们还在同一个话题上，这会儿不是空档。';
   if (quietFor.inMinutes < 12) return '他安静了一小会儿，话头还在刚才那件事上。';
@@ -137,7 +137,7 @@ class SharedUrlStore {
 
   factory SharedUrlStore.empty() => SharedUrlStore._(<String>[]);
 
-  static const String key = 'feiyu.shared.v1';
+  static const String key = 'moss.shared.v1';
   static const int maxItems = 20;
 
   final List<String> _urls;

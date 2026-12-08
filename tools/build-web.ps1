@@ -1,4 +1,4 @@
-# Builds the Web bundle from THIS repo (dafeiyu).
+# Builds the Web bundle from THIS repo (moss).
 # Local builds are web-only. Android APKs / macOS / Web release zips are
 # produced by GitHub Actions (.github/workflows/build.yml) when a v* tag is
 # pushed or the workflow is run manually.

@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:feiyu/companion/ref_image.dart';
-import 'package:feiyu/companion/ref_pick.dart';
-import 'package:feiyu/companion/shot_bridge.dart';
-import 'package:feiyu/companion/shot_compare.dart';
+import 'package:moss/companion/ref_image.dart';
+import 'package:moss/companion/ref_pick.dart';
+import 'package:moss/companion/shot_bridge.dart';
+import 'package:moss/companion/shot_compare.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<Uint8List> _png(int w, int h, Colorish color) async {
@@ -54,7 +54,7 @@ void main() {
       final Uint8List a = await _png(400, 800, const Colorish(0xFF7B58B8));
       final Uint8List b = await _png(800, 800, const Colorish(0xFF00FF00));
       final Uint8List? out =
-          await composeSideBySide(a, b, leftLabel: '参考', rightLabel: '她做的');
+          await composeSideBySide(a, b, leftLabel: '参考', rightLabel: '他做的');
       expect(out, isNotNull);
       final ui.Codec codec = await ui.instantiateImageCodec(out!);
       final ui.FrameInfo f = await codec.getNextFrame();

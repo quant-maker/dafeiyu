@@ -1,12 +1,12 @@
-/// 把「她做过的作品」摆进常驻提示里。
+/// 把「他做过的作品」摆进常驻提示里。
 ///
-/// 没有这一行，主人说「这个太难了」她不知道指的是哪一份；要改版就得猜，
+/// 没有这一行，主人说「这个太难了」他不知道指的是哪一份；要改版就得猜，
 /// 或者回头去翻几百行 HTML。这里只列最近几件：id、标题、一句说明、更新时间。
 library;
 
 import 'game.dart';
 
-/// 一件作品在提示里占一行。id 必须露出来，她要拿它去 read_game / make_game。
+/// 一件作品在提示里占一行。id 必须露出来，他要拿它去 read_game / make_game。
 String worksPromptLine(List<Game> games, {int limit = 5}) {
   if (games.isEmpty) return '';
   final List<Game> recent = <Game>[...games]
@@ -30,7 +30,7 @@ String worksPromptLine(List<Game> games, {int limit = 5}) {
 /// 读代码时给模型的搬运上限：太大的整段塞回去会把上下文撑爆。
 const int kMaxGameReadChars = 24000;
 
-/// 截断+提示（保留头尾，中间省略，方便她看清结构和结尾）。
+/// 截断+提示（保留头尾，中间省略，方便他看清结构和结尾）。
 String clipGameHtml(String html, {int max = kMaxGameReadChars}) {
   final String text = html.trim();
   if (text.length <= max) return text;

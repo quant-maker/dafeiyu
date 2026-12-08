@@ -280,7 +280,7 @@ class _UpscalePageState extends State<UpscalePage> {
                           Navigator.pop(context);
                         },
                         icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                        label: const Text('发给她'),
+                        label: const Text('发给他'),
                       ),
                     const SizedBox(width: 8),
                     OutlinedButton.icon(

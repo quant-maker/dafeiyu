@@ -1,9 +1,9 @@
 /// 取网页时「一条路走不通就换一条」。
 ///
-/// 主人报的现象：她说「GitHub 我试了，代理回 502，打不开」，然后问要不要换镜像。
+/// 主人报的现象：他说「GitHub 我试了，代理回 502，打不开」，然后问要不要换镜像。
 /// GitHub 在这边确实直连不通（实测：github.com / api.github.com 直连失败），
 /// 但**别的路是通的**：raw.githubusercontent.com、cdn.jsdelivr.net、
-/// api.allorigins.win 三个都 200。她不该只试一条路就放弃，更不该问主人要不要试。
+/// api.allorigins.win 三个都 200。他不该只试一条路就放弃，更不该问主人要不要试。
 ///
 /// 这里把「同一个页面还有哪些取法」算出来，按顺序试。
 library;
@@ -40,7 +40,7 @@ List<String> fetchAttempts(String url) {
   return out;
 }
 
-/// 这次是不是换过路（用来告诉她「换了条路取的」，别装作一次就成功）。
+/// 这次是不是换过路（用来告诉他「换了条路取的」，别装作一次就成功）。
 bool usedFallback(String url, String attempted) => attempted != url.trim();
 
 /// 全都不通时，报错要具体到每一条。

@@ -29,7 +29,7 @@ class ArchiveEntry {
 /// Layered memory: recent turns stay in the prompt, older material is
 /// compressed into summaries and retrieved by similarity on demand.
 class Archive {
-  static const _k = 'feiyu.archive.v1';
+  static const _k = 'moss.archive.v1';
   static const _maxEntries = 2000;
 
   final List<ArchiveEntry> entries = [];

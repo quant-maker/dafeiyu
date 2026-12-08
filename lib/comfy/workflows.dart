@@ -32,7 +32,7 @@ const kComfySdTurboWorkflow = r"""{
   "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["4", 1]}},
   "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["4", 1]}},
   "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["4", 2]}},
-  "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "feiyu"}}
+  "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "moss"}}
 }""";
 
 /// Z-Image Turbo: 8 steps at CFG 1.0 with a zeroed negative, much better
@@ -42,7 +42,7 @@ const kComfySdTurboWorkflow = r"""{
 const kComfyZImageTurboWorkflow = r"""{
   "3": {"class_type": "KSampler", "inputs": {"seed": 1, "steps": 8, "cfg": 1.0, "sampler_name": "res_multistep", "scheduler": "simple", "denoise": 1.0, "model": ["11", 0], "positive": ["27", 0], "negative": ["33", 0], "latent_image": ["13", 0]}},
   "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["29", 0]}},
-  "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "feiyu"}},
+  "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "moss"}},
   "11": {"class_type": "ModelSamplingAuraFlow", "inputs": {"shift": 3.0, "model": ["28", 0]}},
   "13": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
   "27": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["30", 0]}},

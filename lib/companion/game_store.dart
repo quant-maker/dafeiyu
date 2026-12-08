@@ -8,11 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'game.dart';
 
-const String kGameIndexKey = 'feiyu.games.v1';
+const String kGameIndexKey = 'moss.games.v1';
 
-String gameHtmlKey(String id) => 'feiyu.game.html.$id';
+String gameHtmlKey(String id) => 'moss.game.html.$id';
 
-/// 一次保存的结果。以前只返回 `Game?`，失败时她只知道「没存成」，
+/// 一次保存的结果。以前只返回 `Game?`，失败时他只知道「没存成」，
 /// 分不清是 id 对不上、内容被拦、还是写盘出错——于是拿同一个坏 id 连试三次。
 class GameSaveOutcome {
   const GameSaveOutcome({
@@ -24,7 +24,7 @@ class GameSaveOutcome {
 
   final Game? game;
 
-  /// 失败原因，直接能给她看的一句话。
+  /// 失败原因，直接能给他看的一句话。
   final String reason;
 
   /// 这次是新开的，还是在改旧的。
@@ -60,14 +60,14 @@ class GameStore {
       );
       if (game != null) games.add(game);
     }
-    if (lost > 0) debugPrint('[feiyu] games with missing html: $lost');
+    if (lost > 0) debugPrint('[moss] games with missing html: $lost');
     games.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return games;
   }
 
   /// [id] 给了就是改那一份（版本迭代），不给就是新建。
   ///
-  /// 主人玩过给反馈时，她要改的是同一份，而不是丢一个新的在旁边。
+  /// 主人玩过给反馈时，他要改的是同一份，而不是丢一个新的在旁边。
   ///
   /// 但模型不一定听话——它经常懒得带 id，于是「改一版」变成「列表里多一件」。
   /// 所以这里补一道：**没带 id 时，如果标题和已有某件一样，就当改那一件。**
@@ -94,15 +94,15 @@ class GameStore {
     bool recovered = false;
     // 模型有时会自己编一个 id，或者把标题当成 id 传过来。
     if (keep != null && keep.isNotEmpty && !_looksLikeId(keep)) {
-      debugPrint('[feiyu] game save: 不收这个 id（$keep），按标题认领');
+      debugPrint('[moss] game save: 不收这个 id（$keep），按标题认领');
       keep = null;
       recovered = true;
     }
     if (keep != null && keep.isNotEmpty) {
       final bool exists = metas.any((Map<String, Object?> row) => '${row['id']}' == keep);
       if (!exists) {
-        // 以前这里直接失败——她就永远卡在这个不存在的 id 上。
-        debugPrint('[feiyu] game save: id 不存在（$keep），改按标题认领');
+        // 以前这里直接失败——他就永远卡在这个不存在的 id 上。
+        debugPrint('[moss] game save: id 不存在（$keep），改按标题认领');
         keep = null;
         recovered = true;
       }
@@ -112,7 +112,7 @@ class GameStore {
       for (final Map<String, Object?> row in metas) {
         if (_normalizeTitle('${row['title'] ?? ''}') == wanted) {
           keep = '${row['id']}';
-          debugPrint('[feiyu] game save: id 缺失，按标题认领 ${row['id']}');
+          debugPrint('[moss] game save: id 缺失，按标题认领 ${row['id']}');
           break;
         }
       }
@@ -229,7 +229,7 @@ class GameStore {
     for (final String id in drop) {
       await prefs.remove(gameHtmlKey(id));
     }
-    debugPrint('[feiyu] merged $removed duplicate work(s)');
+    debugPrint('[moss] merged $removed duplicate work(s)');
     return removed;
   }
 
@@ -250,7 +250,7 @@ const String _kLostHtml = '<!doctype html><html lang="zh"><head><meta charset="u
     '<body style="margin:0;background:#0b1114;color:#e8f1ee;font:15px/1.7 '
     '-apple-system,sans-serif;padding:24px">'
     '<p>这个作品的代码没存下来（只剩目录）。</p>'
-    '<p>跟她说「重做一遍」，她会重新写一份。</p></body></html>';
+    '<p>跟他说「重做一遍」，他会重新写一份。</p></body></html>';
 
 /// id 是 App 生成的 `g<微秒>`，或者内置作品的 `builtin:xxx`。
 bool _looksLikeId(String raw) =>

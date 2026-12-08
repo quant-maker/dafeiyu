@@ -24,7 +24,7 @@ class UpscaleException implements Exception {
 class UpscaleModel {
   static const String fileName = 'realesr-general-x4v3.onnx';
   static const String url =
-      'https://github.com/quant-maker/dafeiyu/releases/download/v0.58.0/$fileName';
+      'https://github.com/quant-maker/moss/releases/download/v0.58.0/$fileName';
   static const int approxBytes = 5000000;
 
   /// 和 ONNX 里的名字一致。

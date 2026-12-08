@@ -280,7 +280,7 @@ class MemoryStore {
 
   /// 前几天（不含今天）的情景，按时间倒序。
   ///
-  /// 常驻 prompt 里原来只有「今天早些时候」，等于她的记性只有一天。
+  /// 常驻 prompt 里原来只有「今天早些时候」，等于他的记性只有一天。
   /// 这里把最近几天捞出来，由 `datedMemory()` 加上「昨天 / 前天」这种说法。
   Future<List<({DateTime at, String text})>> pastEpisodes({
     DateTime? now,
@@ -614,7 +614,7 @@ class MemoryStore {
             ),
           );
     }
-    // 这次是拿别名找上门的，把她记进别名表，下次直接命中。
+    // 这次是拿别名找上门的，把他记进别名表，下次直接命中。
     final known = splitAliases(hit.alias);
     final addAlias = normalizeName(hit.name) != normalizeName(n) && !known.contains(n);
     await (db.update(db.entities)..where((e) => e.id.equals(hit.id))).write(
@@ -859,7 +859,7 @@ class MemoryStore {
       final sp = await SharedPreferences.getInstance();
       final now = DateTime.now();
 
-      final legacyFacts = sp.getStringList('feiyu.memory.v1') ?? const <String>[];
+      final legacyFacts = sp.getStringList('moss.memory.v1') ?? const <String>[];
       // 标记是最后写的：迁移中途崩了会重跑，所以插入前先去重，别把旧事实复制两遍。
       final existingFacts = (await facts()).map((f) => f.content).toSet();
       for (final f in legacyFacts) {
@@ -875,7 +875,7 @@ class MemoryStore {
             );
       }
 
-      final raw = sp.getString('feiyu.archive.v1');
+      final raw = sp.getString('moss.archive.v1');
       if (raw != null && raw.isNotEmpty) {
         try {
           for (final item in (jsonDecode(raw) as List)) {
@@ -913,7 +913,7 @@ class MemoryStore {
         'edges': await edgeCount(),
       };
 
-  /// 主动开口的素材：挑一颗久没碰过、但有细节的星，交给她决定提不提。
+  /// 主动开口的素材：挑一颗久没碰过、但有细节的星，交给他决定提不提。
   Future<String> hookLine({int staleDays = 21, DateTime? now}) async {
     try {
       final at = now ?? DateTime.now();
@@ -989,7 +989,7 @@ class MemoryStore {
         }
       }
     } catch (e) {
-      debugPrint('[feiyu] nightly sweep failed: $e');
+      debugPrint('[moss] nightly sweep failed: $e');
     }
     return changed;
   }
@@ -1021,8 +1021,8 @@ class MemoryStore {
     });
     try {
       final sp = await SharedPreferences.getInstance();
-      await sp.remove('feiyu.memory.v1');
-      await sp.remove('feiyu.archive.v1');
+      await sp.remove('moss.memory.v1');
+      await sp.remove('moss.archive.v1');
     } catch (_) {}
   }
 

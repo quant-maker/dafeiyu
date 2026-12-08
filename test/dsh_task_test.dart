@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:feiyu/dsh/toolbox.dart';
+import 'package:moss/dsh/toolbox.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -19,7 +19,7 @@ List<DshEvent> _events() => <DshEvent>[
 
 void main() {
   group('机器话翻成人话', () {
-    test('没配 key 时告诉她怎么解', () {
+    test('没配 key 时告诉他怎么解', () {
       const report = DshRunReport(
         ok: false,
         problem: 'Internal error: turn failed: llm-deepseek: no API key for provider route "deepseek-official"',

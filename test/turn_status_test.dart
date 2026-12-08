@@ -1,8 +1,8 @@
-import 'package:feiyu/companion/turn_status.dart';
+import 'package:moss/companion/turn_status.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('状态行：她在干嘛、多久了、要不要停', () {
+  group('状态行：他在干嘛、多久了、要不要停', () {
     test('前三秒不报秒数——报了让人慌', () {
       final st = turnStatus(phase: TurnPhase.thinking, elapsed: const Duration(seconds: 2));
       expect(st.text, '正在想…');

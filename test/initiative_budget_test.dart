@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/initiative_budget.dart';
+import 'package:moss/companion/initiative_budget.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

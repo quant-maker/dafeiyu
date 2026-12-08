@@ -73,7 +73,7 @@ Footprint footprintFromShare({
 }
 
 class FootprintStore {
-  static const _k = 'feiyu.footprints.v1';
+  static const _k = 'moss.footprints.v1';
   static const maxEntries = 500;
 
   static Future<List<Footprint>> load() async {

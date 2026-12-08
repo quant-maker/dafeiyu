@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/schedule.dart';
+import 'package:moss/companion/schedule.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 DateTime _t(int h, [int m = 0, int day = 3]) => DateTime(2026, 12, day, h, m);
@@ -98,7 +98,7 @@ void main() {
       );
     });
 
-    test('过去的时间、坏格式、空话都拒掉（她要能跟主人说清）', () {
+    test('过去的时间、坏格式、空话都拒掉（他要能跟主人说清）', () {
       final now = _t(8);
       expect(buildSchedule(prompt: 'x', args: <String, Object?>{'at': '2026-12-01T07:00:00'}, now: now),
           isNull);

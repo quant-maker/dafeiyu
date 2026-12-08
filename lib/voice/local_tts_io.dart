@@ -135,7 +135,7 @@ class LocalTtsImpl {
       await _downloadFromMirror(onProgress);
       return;
     } catch (e) {
-      debugPrint('[feiyu] kokoro mirror download failed, trying github: $e');
+      debugPrint('[moss] kokoro mirror download failed, trying github: $e');
     }
     await _downloadBundle(onProgress);
   }

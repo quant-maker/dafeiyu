@@ -1,6 +1,6 @@
-import 'package:feiyu/companion/game.dart';
-import 'package:feiyu/companion/game_store.dart';
-import 'package:feiyu/ui/games_page.dart';
+import 'package:moss/companion/game.dart';
+import 'package:moss/companion/game_store.dart';
+import 'package:moss/ui/games_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,10 +22,10 @@ class _FakeStore extends GameStore {
 Widget _app(Widget child) => MaterialApp(home: child);
 
 void main() {
-  testWidgets('没有作品时说清怎么让她做，而不是一个空白页', (tester) async {
+  testWidgets('没有作品时说清怎么让他做，而不是一个空白页', (tester) async {
     await tester.pumpWidget(_app(GamesPage(store: _FakeStore(const <Game>[]))));
     await tester.pumpAndSettle();
-    // 内置作品有十几件占满首屏，「她做的」这一节在下面。
+    // 内置作品有十几件占满首屏，「他做的」这一节在下面。
     await tester.scrollUntilVisible(
       find.textContaining('还没有'),
       400,

@@ -24,7 +24,7 @@ class RemoteDshPage extends StatefulWidget {
 
 class _RemoteDshPageState extends State<RemoteDshPage> {
   static int _seq = 0;
-  late final String _viewType = 'feiyu-dsh-${_seq++}';
+  late final String _viewType = 'moss-dsh-${_seq++}';
 
   @override
   void initState() {

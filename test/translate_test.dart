@@ -1,4 +1,4 @@
-import 'package:feiyu/companion/translate.dart';
+import 'package:moss/companion/translate.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

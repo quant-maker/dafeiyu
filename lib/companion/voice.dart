@@ -1,7 +1,7 @@
-/// 她为什么听起来像机器人：这不是玄学，有几样东西是可以数出来的。
+/// 他为什么听起来像机器人：这不是玄学，有几样东西是可以数出来的。
 ///
 /// 主人的原话：「聊天不是有来有回的，还是我问你答的模式，只是多了一个偶尔
-/// 主动播报一下新闻」。翻她的回复，坏习惯很固定：
+/// 主动播报一下新闻」。翻他的回复，坏习惯很固定：
 ///   · 连着几轮都以问句收尾（像面试，像客服回访）
 ///   · 一开口就分析自己「我猜是这样」「那我调整」
 ///   · 爱把话拆成一二三点
@@ -19,7 +19,7 @@ bool endsWithQuestion(String text) {
   return s.endsWith('？') || s.endsWith('?');
 }
 
-/// 从最新的一条往回数，连续多少轮是她以问句收尾。
+/// 从最新的一条往回数，连续多少轮是他以问句收尾。
 int questionStreak(List<String> assistantTurns) {
   int n = 0;
   for (int i = assistantTurns.length - 1; i >= 0; i--) {
@@ -60,7 +60,7 @@ bool numberedStructure(String text) {
 
 /// 这一轮当场要改的地方。空字符串表示不用改。
 ///
-/// [assistantTurns] 是她最近说过的话（旧→新）。
+/// [assistantTurns] 是他最近说过的话（旧→新）。
 String voiceNudge(List<String> assistantTurns) {
   if (assistantTurns.isEmpty) return '';
   final List<String> out = <String>[];

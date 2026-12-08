@@ -1,4 +1,4 @@
-import 'package:feiyu/memory/graph.dart';
+import 'package:moss/memory/graph.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -27,10 +27,10 @@ void main() {
     });
 
     test('normalizes whitespace and dedupes names', () {
-      const raw = '{"entities":[{"name":" 大 肥 鱼 "},{"name":"大肥鱼"}],"edges":[]}';
+      const raw = '{"entities":[{"name":" 苔 总 "},{"name":"苔总"}],"edges":[]}';
       final g = parseGraph(raw);
       expect(g.entities, hasLength(1));
-      expect(g.entities.first.name, '大肥鱼');
+      expect(g.entities.first.name, '苔总');
     });
 
     test('maps chinese kinds and unknown kinds', () {
