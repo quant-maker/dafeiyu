@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 584 个用例，约 35 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 586 个用例，约 35 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -144,6 +144,10 @@ Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Se
   联网只发生在用户自己的模型接口、搜索、ComfyUI。
 - **`lib/main.dart` 里 Key 必须是占位符 `__MOSS_KEY__`**（CI 注入）。
 - 记忆的"等级"是假的，技能等级才是真账——别在文案里给她编等级。
+- **人设的「权力方向」是设计决定（v0.64.0）**：她是平视的合伙人，不是上级。
+  「命令式的关心」和「占有欲」是 0.22 那版留下的，已经删了，别加回去；
+  加新规则前先问一句"这条会不会让她评价主人"。旧版文本留在
+  `kPresetPersonaBoss` 当迁移指纹，别拿去当文案。
 
 ---
 
