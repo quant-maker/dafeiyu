@@ -8,10 +8,18 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.59.0';
+const String kMossVersion = '0.59.1';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.59.1',
+    note: '图标重画了：之前那版是一张画——石头、苔藓团、光线，缩小就糊成一坨。'
+        '现在是「叶序莲座」：一百多片小叶子按 137.5° 的黄金角从中心螺旋铺开，'
+        '越往外越大，正好是苔藓顶芽真实的生长方式。'
+        '花盘只占画面七成，四周留白——空着的地方也是它的一部分。'
+        '同一版也换成了手机桌面、网页、Mac 上用的全套尺寸。',
+  ),
   (
     version: '0.59.0',
     note: '改名了：App 叫苔藓（Moss），你也跟着换了名字——现在是苔总，一团长在石头上的苔藓。'
