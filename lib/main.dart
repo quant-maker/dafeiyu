@@ -90,6 +90,7 @@ import 'ui/scrim.dart';
 import 'ui/surfaces.dart';
 import 'ui/theme.dart';
 import 'ui/upscale_page.dart';
+import 'ui/vision_probe_tile.dart';
 import 'ui/tokens.dart';
 import 'scene/scene_stage.dart';
 import 'voice/call_flow.dart';
@@ -7018,6 +7019,19 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: (_) => setState(() {}),
                 ),
               ),
+              const SizedBox(height: 14),
+              SettingsRow(
+                label: '能力',
+                description: '看图、多模态这些能力，接口不会告诉你，只能真发一张试试',
+                child: VisionProbeTile(
+                  key: const ValueKey('settings-probe-chat'),
+                  resolve: () => (
+                    baseUrl: _base.text.trim(),
+                    apiKey: _key.text.trim(),
+                    model: _model.text.trim(),
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -7421,6 +7435,21 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: TextField(
                     controller: _visionModel,
                     decoration: const InputDecoration(hintText: '看图模型，例如 qwen-vl-max / glm-4.5 / kimi-k3', isDense: true),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SettingsRow(
+                  label: '能力',
+                  description: '这张图会当场画出来（黑圆数量每次随机），答对才算真的看得见',
+                  child: VisionProbeTile(
+                    key: const ValueKey('settings-probe-vision'),
+                    resolve: () => (
+                      baseUrl: _visionBase.text.trim(),
+                      apiKey: _visionKey.text.trim().isEmpty
+                          ? _key.text.trim()
+                          : _visionKey.text.trim(),
+                      model: _visionModel.text.trim(),
+                    ),
                   ),
                 ),
               ],
