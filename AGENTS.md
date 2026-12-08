@@ -4,7 +4,7 @@
 （Dart/Flutter，Android + Web 一套代码）。仓库目录名仍然是 `dafeiyu`，别改名：
 CI、签名、发布脚本、模型下载地址都指着这个名字。
 
-**动手前先知道三件事**：她在手机上是"活的"（有心跳、会主动开口），
+**动手前先知道三件事**：他在手机上是"活的"（有心跳、会主动开口），
 所有数据只在本机，Key 只在设置里手填、从不进仓库。
 
 ---
@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 594 个用例，约 35 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 595 个用例，约 35 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -72,11 +72,11 @@ git -c http.proxy=http://127.0.0.1:8899 push https://github.com/quant-maker/moss
 | 位置 | 作用 |
 | --- | --- |
 | `lib/companion/changelog.dart` → `kMossVersion` | App 内关于页、目录首页的版本号 |
-| `lib/companion/changelog.dart` → `kChangeNotes` 顶部加一条 | 她"知道自己这一版被改了什么"的唯一渠道 |
+| `lib/companion/changelog.dart` → `kChangeNotes` 顶部加一条 | 他"知道自己这一版被改了什么"的唯一渠道 |
 | `pubspec.yaml` → `version:` | APK 的 versionName/versionCode |
 
-`kChangeNotes` 的写法：**用她自己的口吻讲清"主人会发现什么不一样"**，不要贴 commit log。
-一条 3–6 句，包含为什么这么改。她读不到代码，只读这段。
+`kChangeNotes` 的写法：**用他自己的口吻讲清"主人会发现什么不一样"**，不要贴 commit log。
+一条 3–6 句，包含为什么这么改。他读不到代码，只读这段。
 
 ---
 
@@ -91,7 +91,7 @@ lib/memory/            drift/SQLite 四层记忆、星图（galaxy*.dart）
 lib/voice/             录音、VAD、本机 ASR/TTS（sherpa-onnx）、同声传译
 lib/image/             照片超分（Real-ESRGAN + ONNX Runtime）
 lib/comfy/             ComfyUI 出图、两个工作流
-lib/feeds/             她的足迹、网页搜索、来源留档
+lib/feeds/             他的足迹、网页搜索、来源留档
 lib/dsh/               指挥台（ACP 桥的客户端）
 lib/diag/              能力探测：vision_probe（画图+问数）、capability（路由决策）、probe_cache
 server/                本地 Web 服务器、DSH 桥、局域网脚本
@@ -167,11 +167,13 @@ Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Se
 - **数据只在本机**：Key、对话、记忆、探测结论都不能上报任何服务器；
   联网只发生在用户自己的模型接口、搜索、ComfyUI。
 - **`lib/main.dart` 里 Key 必须是占位符 `__MOSS_KEY__`**（CI 注入）。
-- 记忆的"等级"是假的，技能等级才是真账——别在文案里给她编等级。
-- **人设的「权力方向」是设计决定（v0.64.0）**：她是平视的合伙人，不是上级。
-  「命令式的关心」和「占有欲」是 0.22 那版留下的，已经删了，别加回去；
-  加新规则前先问一句"这条会不会让她评价主人"。旧版文本留在
-  `kPresetPersonaBoss` 当迁移指纹，别拿去当文案。
+- 记忆的"等级"是假的，技能等级才是真账——别在文案里给他编等级。
+- **人设的调子（v0.66.0）**：阳光、话多、爱接梗，但**不开主人的玩笑**、
+  难受时先站他那边、**幽默靠说法不靠编**。写新规则前先问两句：
+  "这条会不会让他评价主人"、"这个笑点是不是拿主人当材料"。
+  旧的三版文本留在 `kPresetPersonaBoss` / `kPresetPersonaFlat` 当迁移指纹，
+  别拿去当文案。0.22 那版「命令式的关心」「占有欲」是靠讨好反面立的，
+  永远别加回去。
 
 ---
 

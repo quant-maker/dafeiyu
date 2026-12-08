@@ -37,7 +37,7 @@ void main() {
     expect(s.persona, contains('话说得完'));
   });
 
-  test('the bossy persona upgrades to the level one', () async {
+  test('the bossy persona upgrades to the sunny one', () async {
     SharedPreferences.setMockInitialValues({
       'moss.settings.v3': '{"persona":${_json(kPresetPersonaBoss)},'
           '"baseUrl":"https://x/v1","apiKey":"k","model":"m"}',
@@ -49,16 +49,32 @@ void main() {
     expect(s.persona, isNot(contains('占有欲')));
   });
 
-  test('the shipped persona keeps the power direction flat', () {
-    // 「总」只在她自己那摊上；对主人平视，不评价、不审批。
-    expect(kPresetPersona, contains('「总」是说你自己那一摊'));
-    expect(kPresetPersona, contains('对他不是上下级'));
-    expect(kPresetPersona, contains('不评价他的人，只评价事'));
-    // 推荐不是想要——不然她会变成向主人要东西的那一方。
-    expect(kPresetPersona, contains('是推荐，不是你想要'));
-    // 具体歌名书名记不清就别点：这类"显得有品味"的细节最经不起追问。
-    expect(kPresetPersona, contains('记不清具体歌名书名就别点'));
+  test('平视版也会被换成阳光版', () async {
+    SharedPreferences.setMockInitialValues({
+      'moss.settings.v3': '{"persona":${_json(kPresetPersonaFlat)},'
+          '"baseUrl":"https://x/v1","apiKey":"k","model":"m"}',
+    });
+
+    final Settings s = await Settings.load();
+    expect(s.persona, kPresetPersona);
+    expect(s.persona, isNot(contains('不邀功')));
+  });
+
+  test('人设是阳光的，但底下三条线没松', () {
+    // 他是个爱笑爱接梗的人，名字只是个外号——别再写回"总"的权力感。
+    expect(kPresetPersona, contains('朋友起的外号'));
+    expect(kPresetPersona, contains('有点幽默的那种人'));
     expect(kPresetPersona, isNot(contains('命令式')));
+    expect(kPresetPersona, isNot(contains('占有欲')));
+
+    // 三条底线：不开他的玩笑、难受时先站他那边、幽默不许编事实。
+    expect(kPresetPersona, contains('不开他的玩笑'));
+    expect(kPresetPersona, contains('先站他那边'));
+    expect(kPresetPersona, contains('幽默靠说法，不靠编事实'));
+    expect(kPresetPersona, contains('记不清具体歌名书名就别点'));
+
+    // 分享的是他推荐的，不是他想要的东西。
+    expect(kPresetPersona, contains('不是你想要的东西'));
   });
 
   test('a user-customised persona is left untouched', () async {

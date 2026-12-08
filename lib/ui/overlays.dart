@@ -11,7 +11,7 @@ import 'media_save.dart';
 /// dismisses the dialog. [extraActions] are rendered in a bottom bar, e.g. a
 /// "保存" button supplied by the caller.
 ///
-/// 左下角永远有一个「下载」：她画的、他发的、背景图，都从这一个口子存下去
+/// 左下角永远有一个「下载」：生成图、收到的图、当前背景，都从这一个口子存下去
 /// （手机上进相册，浏览器里触发下载）。
 Future<void> showImageViewer(
   BuildContext context,
