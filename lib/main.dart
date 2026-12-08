@@ -91,6 +91,10 @@ import 'ui/surfaces.dart';
 import 'ui/theme.dart';
 import 'ui/upscale_page.dart';
 import 'ui/vision_probe_tile.dart';
+import 'diag/capability.dart';
+import 'diag/vision_probe.dart';
+import 'diag/probe_cache.dart';
+import 'diag/probe_store_prefs.dart';
 import 'ui/tokens.dart';
 import 'scene/scene_stage.dart';
 import 'voice/call_flow.dart';
@@ -273,6 +277,12 @@ class Settings {
   String visionBaseUrl;
   String visionApiKey;
   String visionModel;
+
+  /// 视频（逐帧）单独一套：帧率高，通常要更便宜更快的模型。
+  bool videoEnabled;
+  String videoBaseUrl;
+  String videoApiKey;
+  String videoModel;
   String asrBaseUrl;
   String asrApiKey;
   String provider;
@@ -323,6 +333,10 @@ class Settings {
     this.visionBaseUrl = 'https://api.moonshot.cn/v1',
     this.visionApiKey = '',
     this.visionModel = 'kimi-k3',
+    this.videoEnabled = false,
+    this.videoBaseUrl = '',
+    this.videoApiKey = '',
+    this.videoModel = '',
     this.asrBaseUrl = '',
     this.asrApiKey = '',
     this.provider = 'deepseek',
@@ -402,6 +416,10 @@ class Settings {
       visionBaseUrl: (j['visionBaseUrl'] ?? '') as String? ?? '',
       visionApiKey: (j['visionApiKey'] ?? '') as String? ?? '',
       visionModel: pick(j['visionModel'] as String?, 'kimi-k3'),
+      videoEnabled: j['videoEnabled'] as bool? ?? false,
+      videoBaseUrl: (j['videoBaseUrl'] ?? '') as String? ?? '',
+      videoApiKey: (j['videoApiKey'] ?? '') as String? ?? '',
+      videoModel: (j['videoModel'] ?? '') as String? ?? '',
       asrBaseUrl: (j['asrBaseUrl'] ?? '') as String? ?? '',
       asrApiKey: (j['asrApiKey'] ?? '') as String? ?? '',
       provider: pick(j['provider'] as String?, 'deepseek'),
@@ -463,6 +481,10 @@ class Settings {
         'visionBaseUrl': visionBaseUrl,
         'visionApiKey': visionApiKey,
         'visionModel': visionModel,
+        'videoEnabled': videoEnabled,
+        'videoBaseUrl': videoBaseUrl,
+        'videoApiKey': videoApiKey,
+        'videoModel': videoModel,
         'asrBaseUrl': asrBaseUrl,
         'asrApiKey': asrApiKey,
         'provider': provider,
@@ -478,6 +500,9 @@ class Settings {
     );
   }
 }
+
+/// 发图确认的三种选择。
+enum _BlindChoice { send, settings, cancel }
 
 class _ModelMissing implements Exception {
   @override
@@ -959,6 +984,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Settings? _settings;
   bool _busy = false;
 
+  /// 探测结论缓存：发图前先看一眼这条链路行不行。
+  late final ProbeCache _probeCache = ProbeCache(PrefsProbeStore());
+
+  /// 本轮图片走哪条链路（看图 / 对话），发完就作废。
+  Endpoint? _imageRoute;
+
+  /// 这次会话里已经为哪条链路弹过「他可能看不见」——同一个别反复烦人。
+  final Set<String> _blindWarned = <String>{};
+
   /// 他在想/在干活时主人还想说的话：排队，不丢，也不打断这一轮。
   final ChatQueue _queue = ChatQueue();
 
@@ -1369,6 +1403,34 @@ String _workFailReason = '';
     } catch (e) {
       return '整理失败：$e';
     }
+  }
+
+  /// 发图前的最后一道确认：上次探测说他看不见，还发不发？
+  ///
+  /// 不自动拦死：探测结论会过期，主人也可能明知道他就是看不见还要发
+  /// （比如故意试试他会编出什么）。但绝不默默发出去。
+  Future<_BlindChoice> _askBlindImage(ImagePlan plan) async {
+    if (!mounted) return _BlindChoice.cancel;
+    final chosen = plan.chosen!;
+    final detail = plan.notes.isEmpty ? '' : '\n\n${plan.notes.join('\n')}';
+    final res = await showDialog<_BlindChoice>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('他可能看不见这张图'),
+        content: Text(
+          '上次探测：${chosen.label}（${chosen.model}）没认出图里的圆。'
+          '$detail\n\n'
+          '仍然发的话，他大概会当成"没有图"来聊，说出来的话像是看图了，其实没有。'
+          '想让他真看见，得换一个支持图片的模型。',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, _BlindChoice.cancel), child: const Text('算了')),
+          TextButton(onPressed: () => Navigator.pop(ctx, _BlindChoice.settings), child: const Text('去设置')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, _BlindChoice.send), child: const Text('仍然发')),
+        ],
+      ),
+    );
+    return res ?? _BlindChoice.cancel;
   }
 
   Future<void> _openSettings({bool focusComfy = false, bool focusToolbox = false}) async {
@@ -2674,6 +2736,43 @@ String _workFailReason = '';
         setState(() => _error = '这张图好像坏了，换一张试试');
         return;
       }
+
+      // 发之前先算清楚这张图走谁：看图模型优先，不可用就用对话模型；
+      // 两个都不可用就干脆别发——比发出去换回一段胡话强。
+      final plan = planImage(
+        vision: s.visionEnabled && s.visionBaseUrl.trim().isNotEmpty
+            ? Endpoint(
+                label: '看图模型',
+                baseUrl: s.visionBaseUrl,
+                apiKey: s.visionApiKey.trim().isEmpty ? s.apiKey : s.visionApiKey,
+                model: s.visionModel,
+              )
+            : null,
+        chat: Endpoint(
+          label: '对话模型',
+          baseUrl: s.baseUrl,
+          apiKey: s.apiKey,
+          model: s.model,
+        ),
+        verdictOf: await _probeCache.lookup(),
+      );
+
+      if (!plan.canSend) {
+        setState(() => _error = plan.blockedReason);
+        return;
+      }
+
+      if (plan.chosenWasBlind && !_blindWarned.contains(plan.chosen!.key)) {
+        _blindWarned.add(plan.chosen!.key);
+        final choice = await _askBlindImage(plan);
+        if (choice != _BlindChoice.send) {
+          if (choice == _BlindChoice.settings && mounted) {
+            await _openSettings();
+          }
+          return;
+        }
+      }
+      _imageRoute = plan.chosen;
     }
     _workSavedThisTurn = false;
     _workFailedThisTurn = false;
@@ -2800,7 +2899,7 @@ String _workFailReason = '';
       // 别把 4 轮预算全烧在一个死链接上。
       final seenCalls = <String>{};
       for (var round = 0; round < 5; round++) {
-        final result = await _streamTurn(s, convo, target);
+        final result = await _streamTurn(s, convo, target, imageRoute: _imageRoute);
         if (result.toolCalls.isEmpty) break;
 
         convo.add({'role': 'assistant', 'content': result.text, 'tool_calls': result.toolCalls});
@@ -2870,6 +2969,8 @@ String _workFailReason = '';
     } finally {
       _client?.close();
       _client = null;
+      // 这一轮用过的图片路由到此作废：下一张图重新按设置和探测结论算。
+      _imageRoute = null;
       if (mounted) {
         setState(() {
           _busy = false;
@@ -2946,13 +3047,25 @@ String _workFailReason = '';
     int? maxTokens,
     bool allowTools = true,
     bool reveal = true,
+    Endpoint? imageRoute,
   }) async {
     // Images need a vision-capable model; everything else stays on the chat one.
     final hasImage = convo.any((m) => m['content'] is List);
     final useVision = hasImage && s.visionEnabled && s.visionBaseUrl.trim().isNotEmpty;
-    final rawBase = useVision ? s.visionBaseUrl.trim() : s.baseUrl;
-    final apiKey = useVision && s.visionApiKey.trim().isNotEmpty ? s.visionApiKey.trim() : s.apiKey;
-    final model = useVision && s.visionModel.trim().isNotEmpty ? s.visionModel.trim() : s.model;
+    // 路由决定过就用它（比如看图模型上次被判看不见，这一张改走对话模型）；
+    // 没决定就按设置里的老规矩。
+    final String rawBase;
+    final String apiKey;
+    final String model;
+    if (hasImage && imageRoute != null) {
+      rawBase = imageRoute.baseUrl.trim();
+      apiKey = imageRoute.apiKey.trim();
+      model = imageRoute.model.trim();
+    } else {
+      rawBase = useVision ? s.visionBaseUrl.trim() : s.baseUrl;
+      apiKey = useVision && s.visionApiKey.trim().isNotEmpty ? s.visionApiKey.trim() : s.apiKey;
+      model = useVision && s.visionModel.trim().isNotEmpty ? s.visionModel.trim() : s.model;
+    }
 
     if (useVision && mounted) setState(() => _activity = '正在看图（$model）…');
 
@@ -2978,7 +3091,16 @@ String _workFailReason = '';
     final resp = await client.send(req);
     if (resp.statusCode != 200) {
       final body = await resp.stream.bytesToString();
-      throw Exception('HTTP ${resp.statusCode}: ${body.length > 300 ? body.substring(0, 300) : body}');
+      final short = body.length > 300 ? body.substring(0, 300) : body;
+      // 400/415/422 + 图 = 多半这个模型根本不收 image_url。这时候原样抛
+      // 「HTTP 400」对主人毫无用处，要直接告诉他下一步该干嘛。
+      if (hasImage && (resp.statusCode == 400 || resp.statusCode == 415 || resp.statusCode == 422)) {
+        throw Exception(
+          '这个模型不收图片（HTTP ${resp.statusCode}）。'
+          '到设置 → 看图模型里配一个支持图片的模型，或者把图去掉只发文字。\n$short',
+        );
+      }
+      throw Exception('HTTP ${resp.statusCode}: $short');
     }
 
     final buffer = StringBuffer();
@@ -6109,6 +6231,29 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _visionBase;
   late final TextEditingController _visionKey;
   late final TextEditingController _visionModel;
+  late bool _videoEnabled;
+  late final TextEditingController _videoBase;
+  late final TextEditingController _videoKey;
+  late final TextEditingController _videoModel;
+
+  /// 探测结论的本地缓存（设置页测完就写，聊天页发图前读）。
+  late final ProbeCache _probeCache = ProbeCache(PrefsProbeStore());
+
+  Future<void> _recordProbe({
+    required String baseUrl,
+    required String model,
+    required VisionProbeReport report,
+  }) async {
+    if (baseUrl.trim().isEmpty || model.trim().isEmpty) return;
+    final verdict = switch (report.outcome) {
+      VisionProbeOutcome.sees => ProbeVerdict.sees,
+      VisionProbeOutcome.unsure => ProbeVerdict.unsure,
+      VisionProbeOutcome.blind => ProbeVerdict.blind,
+      VisionProbeOutcome.unreachable => ProbeVerdict.unknown,
+    };
+    if (verdict == ProbeVerdict.unknown) return;
+    await _probeCache.record('${baseUrl.trim()}|${model.trim()}', verdict);
+  }
   late int _proactiveIdleMinutes;
   String? _initiativeStatus;
   bool _tryingInitiative = false;
@@ -6181,6 +6326,10 @@ class _SettingsPageState extends State<SettingsPage> {
     _visionBase = TextEditingController(text: widget.initial.visionBaseUrl);
     _visionKey = TextEditingController(text: widget.initial.visionApiKey);
     _visionModel = TextEditingController(text: widget.initial.visionModel);
+    _videoEnabled = widget.initial.videoEnabled;
+    _videoBase = TextEditingController(text: widget.initial.videoBaseUrl);
+    _videoKey = TextEditingController(text: widget.initial.videoApiKey);
+    _videoModel = TextEditingController(text: widget.initial.videoModel);
     _proactiveIdleMinutes = widget.initial.proactiveIdleMinutes;
     _initiativeStatus = widget.initialInitiativeStatus;
     _avatar = widget.initial.avatar;
@@ -6227,6 +6376,9 @@ class _SettingsPageState extends State<SettingsPage> {
     _visionBase.dispose();
     _visionKey.dispose();
     _visionModel.dispose();
+    _videoBase.dispose();
+    _videoKey.dispose();
+    _videoModel.dispose();
     _comfyUrl.dispose();
     _toolboxUrl.dispose();
     _dshWebUrl.dispose();
@@ -6499,6 +6651,10 @@ class _SettingsPageState extends State<SettingsPage> {
       visionBaseUrl: _visionBase.text.trim(),
       visionApiKey: _visionKey.text.trim(),
       visionModel: _visionModel.text.trim(),
+      videoEnabled: _videoEnabled,
+      videoBaseUrl: _videoBase.text.trim(),
+      videoApiKey: _videoKey.text.trim(),
+      videoModel: _videoModel.text.trim(),
       comfyUrl: _comfyUrl.text.trim().isEmpty ? 'http://192.168.1.10:8188' : _comfyUrl.text.trim(),
       comfyWorkflow: _comfyWorkflow.text,
       comfyWorkflowRemoveBg: _comfyRemoveBg.text,
@@ -7449,6 +7605,69 @@ class _SettingsPageState extends State<SettingsPage> {
                           ? _key.text.trim()
                           : _visionKey.text.trim(),
                       model: _visionModel.text.trim(),
+                    ),
+                    onReport: (report) => _recordProbe(
+                      baseUrl: _visionBase.text.trim(),
+                      model: _visionModel.text.trim(),
+                      report: report,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              const SectionHeader(label: '视频模型'),
+              const SizedBox(height: 6),
+              _SettingsSwitch(
+                title: '视频通话用单独一个模型',
+                subtitle: '逐帧识别：帧率高，建议挑便宜、快的。视频通话还没接上，地址先存着，接上直接用它',
+                value: _videoEnabled,
+                onChanged: (v) => setState(() => _videoEnabled = v),
+              ),
+              if (_videoEnabled) ...[
+                const SizedBox(height: 12),
+                SettingsRow(
+                  label: 'Base URL',
+                  child: TextField(
+                    controller: _videoBase,
+                    decoration: const InputDecoration(hintText: '例如 https://api.moonshot.cn/v1', isDense: true),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SettingsRow(
+                  label: 'API Key',
+                  child: TextField(
+                    controller: _videoKey,
+                    obscureText: true,
+                    decoration: const InputDecoration(hintText: '留空则用看图 / 对话的 Key', isDense: true),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SettingsRow(
+                  label: '视频模型',
+                  child: TextField(
+                    controller: _videoModel,
+                    decoration: const InputDecoration(hintText: '例如 qwen-vl-plus / glm-4.1v', isDense: true),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SettingsRow(
+                  label: '能力',
+                  description: '视频是逐帧喂图，先确认这个模型真的看得见图',
+                  child: VisionProbeTile(
+                    key: const ValueKey('settings-probe-video'),
+                    title: '能看图吗（视频会用到）',
+                    subtitle: '挑的是逐帧要用的那个模型，测法一样：几个黑圆',
+                    resolve: () => (
+                      baseUrl: _videoBase.text.trim(),
+                      apiKey: _videoKey.text.trim().isEmpty
+                          ? (_visionKey.text.trim().isEmpty ? _key.text.trim() : _visionKey.text.trim())
+                          : _videoKey.text.trim(),
+                      model: _videoModel.text.trim(),
+                    ),
+                    onReport: (report) => _recordProbe(
+                      baseUrl: _videoBase.text.trim(),
+                      model: _videoModel.text.trim(),
+                      report: report,
                     ),
                   ),
                 ),

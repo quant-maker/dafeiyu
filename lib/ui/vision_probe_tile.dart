@@ -14,6 +14,7 @@ class VisionProbeTile extends StatefulWidget {
     required this.resolve,
     this.title = '能看图吗',
     this.subtitle = '发一张当场画出来的图（几个黑圆），只问几个圆。答对就是真看得见。',
+    this.onReport,
   });
 
   /// 按的时候才去读输入框：用户可能刚改完 Key 还没失焦。
@@ -21,6 +22,9 @@ class VisionProbeTile extends StatefulWidget {
 
   final String title;
   final String subtitle;
+
+  /// 测完回调：设置页把它记进探测缓存，下次发图前就知道这条链路行不行。
+  final void Function(VisionProbeReport report)? onReport;
 
   @override
   State<VisionProbeTile> createState() => _VisionProbeTileState();
@@ -67,6 +71,7 @@ class _VisionProbeTileState extends State<VisionProbeTile> {
       _busy = false;
       _report = report;
     });
+    widget.onReport?.call(report);
   }
 
   @override
