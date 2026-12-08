@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 565 个用例，约 35 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 584 个用例，约 35 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -109,6 +109,19 @@ docs/memory-design.md  记忆系统的设计文档
 - `focusComfy` / `focusToolbox` 进来时要落到 `tools` 页（`initState` 里设 `_page`）。
 - 新增一页要动四处：`_pageTitles`、`_homeRows()` 里一行 `_NavRow`、
   `if (_page == 'xxx') ...[ ]` 分支、以及 `test/settings_nav_test.dart`。
+
+### Key 记忆（v0.63.0）
+
+Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Settings.endpoints`）。
+
+- 四条链路各自一层：`chat` / `vision` / `video` / `asr`，id 是厂商 id 或预设 id。
+- 老存档只有 `apiKeys`，`Settings._endpointsFrom` 会把它迁进 `chat` 这一层；
+  存盘时同时写一份摊平的 `apiKeys`（派生值），老版本还能读。
+- 新增一条要记 Key 的链路：`_stampedEndpoints()` 里记一笔，
+  切换厂商的处理器里用 `slotFor` 恢复；菜单文案加「已存」（`idsWithKey`）。
+- 「忘掉这家的 Key」按钮的 key 是 `settings-forget-key-<scope>`。
+- 输入框走 `_autosaveSoon()`（700ms 防抖），不用等离开页面。
+- 别把空槽写进账本：`remember` 遇到全空会删槽。
 
 ### 看图链路（v0.60–0.61 的产物，别退化）
 

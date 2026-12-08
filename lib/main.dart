@@ -20,6 +20,7 @@ import 'companion/builtin_games.dart';
 import 'companion/temp_file.dart';
 import 'companion/translate.dart';
 import 'companion/work_claim.dart';
+import 'settings/endpoint_memory.dart';
 import 'companion/chat_queue.dart';
 import 'companion/design_kit.dart';
 import 'companion/figure_prompt.dart';
@@ -286,7 +287,9 @@ class Settings {
   String asrBaseUrl;
   String asrApiKey;
   String provider;
-  Map<String, String> apiKeys;
+
+  /// 每家厂商上次用过的 Key / Base URL / 模型（换回来自动带出）。
+  EndpointMemory endpoints;
   bool ttsEnabled;
   String ttsEngine;
   /// 本机 TTS 的型号：kokoro / zipvoice。系统语音用不到它。
@@ -340,7 +343,7 @@ class Settings {
     this.asrBaseUrl = '',
     this.asrApiKey = '',
     this.provider = 'deepseek',
-    this.apiKeys = const {},
+    EndpointMemory? endpoints,
     this.ttsEnabled = false,
     this.ttsEngine = 'system',
     this.ttsLocalModel = kTtsModelKokoro,
@@ -348,7 +351,7 @@ class Settings {
     this.ttsSid = 47,
     this.ttsSpeed = 1.0,
     this.proactiveIdleMinutes = 8,
-  });
+  }) : endpoints = endpoints ?? EndpointMemory();
 
   static const _k = 'moss.settings.v3';
 
@@ -423,7 +426,7 @@ class Settings {
       asrBaseUrl: (j['asrBaseUrl'] ?? '') as String? ?? '',
       asrApiKey: (j['asrApiKey'] ?? '') as String? ?? '',
       provider: pick(j['provider'] as String?, 'deepseek'),
-      apiKeys: ((j['apiKeys'] as Map?) ?? const {}).map((k, v) => MapEntry(k.toString(), v.toString())),
+      endpoints: _endpointsFrom(j),
       ttsEnabled: j['ttsEnabled'] as bool? ?? false,
       ttsEngine: pick(j['ttsEngine'] as String?, 'system'),
       ttsLocalModel: normalizeTtsModel(j['ttsLocalModel'] as String?),
@@ -432,6 +435,15 @@ class Settings {
       ttsSpeed: (j['ttsSpeed'] as num?)?.toDouble() ?? 1.0,
       proactiveIdleMinutes: (j['proactiveIdleMinutes'] as num?)?.toInt() ?? 8,
     );
+  }
+
+  /// 读账本；老存档只有 `apiKeys`，迁进 chat 这一层。
+  static EndpointMemory _endpointsFrom(Map<String, dynamic> j) {
+    final mem = EndpointMemory.fromJson(j['endpoints']);
+    if (!mem.isEmpty) return mem;
+    final legacy = ((j['apiKeys'] as Map?) ?? const <String, dynamic>{})
+        .map((k, v) => MapEntry(k.toString(), v.toString()));
+    return EndpointMemory.fromLegacyApiKeys(legacy);
   }
 
   /// Returns a copy pointed at a different speech service (used when the chat
@@ -488,7 +500,9 @@ class Settings {
         'asrBaseUrl': asrBaseUrl,
         'asrApiKey': asrApiKey,
         'provider': provider,
-        'apiKeys': apiKeys,
+        'endpoints': endpoints.toJson(),
+        // 老版本只认 apiKeys，留一份摊平的（派生值，不会和账本不一致）
+        'apiKeys': endpoints.toLegacyApiKeys(),
         'ttsEnabled': ttsEnabled,
         'ttsEngine': ttsEngine,
         'ttsLocalModel': ttsLocalModel,
@@ -6210,7 +6224,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _downloadingAsr = false;
   double _asrProgress = 0;
   late String _provider;
-  late Map<String, String> _keys;
+  late EndpointMemory _endpoints;
+  Timer? _autosave;
   late final TextEditingController _asr;
   late final TextEditingController _asrBase;
   late final TextEditingController _asrKey;
@@ -6422,6 +6437,101 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_scrollCtl.hasClients) _scrollCtl.jumpTo(0);
   }
 
+  /// 把当前这四条链路填的东西记进账本，再交给 Settings 存下来。
+  EndpointMemory _stampedEndpoints() {
+    _endpoints.remember(
+      EndpointMemory.chat,
+      _provider,
+      EndpointSlot(
+        key: _key.text.trim(),
+        baseUrl: _base.text.trim(),
+        model: _model.text.trim(),
+      ),
+    );
+    if (_visionEnabled) {
+      _endpoints.remember(
+        EndpointMemory.vision,
+        _visionProvider,
+        EndpointSlot(
+          key: _visionKey.text.trim(),
+          baseUrl: _visionBase.text.trim(),
+          model: _visionModel.text.trim(),
+        ),
+      );
+    }
+    if (_videoEnabled) {
+      _endpoints.remember(
+        EndpointMemory.video,
+        EndpointMemory.defaultId,
+        EndpointSlot(
+          key: _videoKey.text.trim(),
+          baseUrl: _videoBase.text.trim(),
+          model: _videoModel.text.trim(),
+        ),
+      );
+    }
+    if (_asrPreset != 'local') {
+      _endpoints.remember(
+        EndpointMemory.asr,
+        _asrPreset,
+        EndpointSlot(
+          key: _asrKey.text.trim(),
+          baseUrl: _asrBase.text.trim(),
+          model: _asr.text.trim(),
+        ),
+      );
+    }
+    return _endpoints;
+  }
+
+  String _chatKeyHint() {
+    final n = _endpoints.idsWithKey(EndpointMemory.chat).length;
+    if (n == 0) return '换厂商会各自记住 Key，不用重填';
+    return '换回某个厂商会自动带出它的 Key（这台设备记了 $n 个）';
+  }
+
+  /// 「忘掉这家的 Key」——只在真的存过的时候出现。
+  Widget _forgetKeyRow(String scope, String id) {
+    if (id.isEmpty || !_endpoints.slotFor(scope, id).hasKey) {
+      return const SizedBox.shrink();
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        key: ValueKey('settings-forget-key-$scope'),
+        onPressed: () => _forgetKey(scope, id),
+        icon: const Icon(Icons.backspace_outlined, size: 16),
+        label: const Text('忘掉这家的 Key'),
+      ),
+    );
+  }
+
+  /// 输了就存，但别每一帧都写盘。
+  void _autosaveSoon() {
+    _autosave?.cancel();
+    _autosave = Timer(const Duration(milliseconds: 700), () {
+      if (mounted) unawaited(_persist());
+    });
+  }
+
+  /// 「忘掉这家的 Key」：删账本里的槽，清空输入框，立刻落盘。
+  void _forgetKey(String scope, String id) {
+    setState(() {
+      _endpoints.forget(scope, id);
+      switch (scope) {
+        case EndpointMemory.chat:
+          _key.clear();
+        case EndpointMemory.vision:
+          _visionKey.clear();
+        case EndpointMemory.asr:
+          _asrKey.clear();
+        case EndpointMemory.video:
+          _videoKey.clear();
+      }
+    });
+    unawaited(_persist());
+  }
+
   Future<void> _forgetProbes() async {
     await _probeCache.clear();
     if (!mounted) return;
@@ -6496,7 +6606,7 @@ class _SettingsPageState extends State<SettingsPage> {
       }).catchError((Object _) {});
     }
     _provider = widget.initial.provider;
-    _keys = Map.of(widget.initial.apiKeys);
+    _endpoints = widget.initial.endpoints.copy();
     _asr = TextEditingController(text: widget.initial.asrModel);
     _asrBase = TextEditingController(text: widget.initial.asrBaseUrl);
     _asrKey = TextEditingController(text: widget.initial.asrApiKey);
@@ -6561,6 +6671,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void dispose() {
     unawaited(_refRecorder.dispose());
+    _autosave?.cancel();
     _scrollCtl.dispose();
     _base.dispose();
     _asr.dispose();
@@ -6833,7 +6944,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ttsSid: _ttsSid,
       ttsSpeed: _ttsSpeed,
       provider: _provider,
-      apiKeys: {..._keys, _provider: _key.text.trim()},
+      endpoints: _stampedEndpoints(),
       asrModel: _asr.text.trim(),
       asrPreset: _asrPreset,
       asrLocalModel: _asrLocalModel,
@@ -7279,25 +7390,44 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: DropdownButtonFormField<String>(
                   initialValue: _provider,
                   isExpanded: true,
-                  items: kProviders
-                      .map((p) => DropdownMenuItem(
-                            value: p.id,
-                            child: Text('${p.name}${p.note.isEmpty ? '' : '  ·  ${p.note}'}',
-                                overflow: TextOverflow.ellipsis, style: AppType.bodySmall),
-                          ))
-                      .toList(),
+                  items: kProviders.map((p) {
+                    final saved = _endpoints.idsWithKey(EndpointMemory.chat).contains(p.id);
+                    return DropdownMenuItem(
+                      value: p.id,
+                      child: Text(
+                        '${p.name}${p.note.isEmpty ? '' : '  ·  ${p.note}'}${saved ? '  ·  已存' : ''}',
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.bodySmall,
+                      ),
+                    );
+                  }).toList(),
                   onChanged: (id) {
                     if (id == null) return;
                     final preset = providerById(id);
                     setState(() {
-                      _keys[_provider] = _key.text.trim();
+                      // 先把这一家填的收进账本，再换成目标那家的
+                      _endpoints.remember(
+                        EndpointMemory.chat,
+                        _provider,
+                        EndpointSlot(
+                          key: _key.text.trim(),
+                          baseUrl: _base.text.trim(),
+                          model: _model.text.trim(),
+                        ),
+                      );
+                      final mem = _endpoints.slotFor(EndpointMemory.chat, id);
                       _provider = id;
-                      if (preset.baseUrl.isNotEmpty) _base.text = preset.baseUrl;
-                      if (preset.models.isNotEmpty) _model.text = preset.models.first;
-                      _key.text = _keys[id] ?? '';
+                      final base = mem.baseUrl.isNotEmpty ? mem.baseUrl : preset.baseUrl;
+                      if (base.isNotEmpty) _base.text = base;
+                      final model = mem.model.isNotEmpty
+                          ? mem.model
+                          : (preset.models.isNotEmpty ? preset.models.first : _model.text);
+                      _model.text = model;
+                      _key.text = mem.key;
                       _models = const [];
                     });
                     if (_key.text.trim().isNotEmpty) _loadModels();
+                    unawaited(_persist());
                   },
                 ),
               ),
@@ -7305,14 +7435,22 @@ class _SettingsPageState extends State<SettingsPage> {
               SettingsRow(
                 label: 'Base URL',
                 description: 'OpenAI 兼容，不带 /chat/completions',
-                child: TextField(controller: _base, decoration: const InputDecoration(hintText: 'https://…/v1')),
+                child: TextField(
+                  key: const ValueKey('settings-base-chat'),
+                  controller: _base,
+                  onChanged: (_) => _autosaveSoon(),
+                  decoration: const InputDecoration(hintText: 'https://…/v1'),
+                ),
               ),
               const SizedBox(height: 14),
               SettingsRow(
                 label: 'API Key',
+                description: _chatKeyHint(),
                 child: TextField(
+                  key: const ValueKey('settings-key-chat'),
                   controller: _key,
                   obscureText: true,
+                  onChanged: (_) => _autosaveSoon(),
                   onSubmitted: (_) => _loadModels(),
                   onEditingComplete: () {
                     if (_key.text.trim().isNotEmpty && _models.isEmpty) _loadModels();
@@ -7329,6 +7467,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ),
+              _forgetKeyRow(EndpointMemory.chat, _provider),
               const SizedBox(height: 14),
               if (_modelError != null)
                 Padding(
@@ -7378,9 +7517,13 @@ class _SettingsPageState extends State<SettingsPage> {
               SettingsRow(
                 label: '手动输入模型',
                 child: TextField(
+                  key: const ValueKey('settings-model-chat'),
                   controller: _model,
                   decoration: const InputDecoration(hintText: '也可以手填模型名', isDense: true),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _autosaveSoon();
+                  },
                 ),
               ),
               const SizedBox(height: 14),
@@ -7661,19 +7804,38 @@ class _SettingsPageState extends State<SettingsPage> {
                   isExpanded: true,
                   items: kAsrPresets
                       .where((p) => !kIsWeb || p.id != 'local')
-                      .map((p) => DropdownMenuItem(
-                            value: p.id,
-                            child: Text(p.name, style: AppType.bodySmall),
-                          ))
-                      .toList(),
+                      .map((p) {
+                    final saved = _endpoints.idsWithKey(EndpointMemory.asr).contains(p.id);
+                    return DropdownMenuItem(
+                      value: p.id,
+                      child: Text('${p.name}${saved ? '  ·  已存' : ''}',
+                          style: AppType.bodySmall),
+                    );
+                  }).toList(),
                   onChanged: (id) {
                     if (id == null) return;
                     final p = asrById(id);
                     setState(() {
+                      _endpoints.remember(
+                        EndpointMemory.asr,
+                        _asrPreset,
+                        EndpointSlot(
+                          key: _asrKey.text.trim(),
+                          baseUrl: _asrBase.text.trim(),
+                          model: _asr.text.trim(),
+                        ),
+                      );
+                      final mem = _endpoints.slotFor(EndpointMemory.asr, id);
                       _asrPreset = id;
-                      if (p.baseUrl.isNotEmpty) _asrBase.text = p.baseUrl;
-                      if (p.models.isNotEmpty) _asr.text = p.models.first;
+                      final base = mem.baseUrl.isNotEmpty ? mem.baseUrl : p.baseUrl;
+                      if (base.isNotEmpty) _asrBase.text = base;
+                      final model = mem.model.isNotEmpty
+                          ? mem.model
+                          : (p.models.isNotEmpty ? p.models.first : _asr.text);
+                      _asr.text = model;
+                      _asrKey.text = mem.key;
                     });
+                    unawaited(_persist());
                   },
                 ),
               ),
@@ -7729,11 +7891,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 SettingsRow(
                   label: 'API Key',
                   child: TextField(
+                    key: const ValueKey('settings-key-asr'),
                     controller: _asrKey,
                     obscureText: true,
+                    onChanged: (_) => _autosaveSoon(),
                     decoration: const InputDecoration(hintText: '语音服务 API Key', isDense: true),
                   ),
                 ),
+                _forgetKeyRow(EndpointMemory.asr, _asrPreset),
               ],
               if (_asrPreset != 'local') ...[
                 const SizedBox(height: 12),
@@ -7771,19 +7936,44 @@ class _SettingsPageState extends State<SettingsPage> {
                     isExpanded: true,
                     items: kProviders
                         .where((p) => p.id != 'custom')
-                        .map((p) => DropdownMenuItem(
-                              value: p.id,
-                              child: Text(p.name, style: AppType.bodySmall),
-                            ))
-                        .toList(),
+                        .map((p) {
+                      final saved =
+                          _endpoints.idsWithKey(EndpointMemory.vision).contains(p.id);
+                      return DropdownMenuItem(
+                        value: p.id,
+                        child: Text('${p.name}${saved ? '  ·  已存' : ''}',
+                            style: AppType.bodySmall),
+                      );
+                    }).toList(),
                     onChanged: (id) {
                       if (id == null) return;
                       final p = providerById(id);
                       setState(() {
+                        _endpoints.remember(
+                          EndpointMemory.vision,
+                          _visionProvider,
+                          EndpointSlot(
+                            key: _visionKey.text.trim(),
+                            baseUrl: _visionBase.text.trim(),
+                            model: _visionModel.text.trim(),
+                          ),
+                        );
+                        final mem = _endpoints.slotFor(EndpointMemory.vision, id);
                         _visionProvider = id;
-                        if (p.baseUrl.isNotEmpty) _visionBase.text = p.baseUrl;
-                        if (p.models.isNotEmpty) _visionModel.text = p.models.last.contains('vl') || p.models.last.contains('glm') ? p.models.last : p.models.first;
+                        final base = mem.baseUrl.isNotEmpty ? mem.baseUrl : p.baseUrl;
+                        if (base.isNotEmpty) _visionBase.text = base;
+                        if (mem.model.isNotEmpty) {
+                          _visionModel.text = mem.model;
+                        } else if (p.models.isNotEmpty) {
+                          _visionModel.text = p.models.last.contains('vl') ||
+                                  p.models.last.contains('glm')
+                              ? p.models.last
+                              : p.models.first;
+                        }
+                        // 存过就用存的那把；没存过保留现在填的（可能本来就是通用的）
+                        if (mem.key.isNotEmpty) _visionKey.text = mem.key;
                       });
+                      unawaited(_persist());
                     },
                   ),
                 ),
@@ -7791,7 +7981,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 SettingsRow(
                   label: 'Base URL',
                   child: TextField(
+                    key: const ValueKey('settings-base-vision'),
                     controller: _visionBase,
+                    onChanged: (_) => _autosaveSoon(),
                     decoration: const InputDecoration(hintText: 'Base URL', isDense: true),
                   ),
                 ),
@@ -7799,17 +7991,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 SettingsRow(
                   label: 'API Key',
                   child: TextField(
+                    key: const ValueKey('settings-key-vision'),
                     controller: _visionKey,
                     obscureText: true,
-                    decoration: const InputDecoration(hintText: '看图服务 API Key（留空则用聊天厂商的 Key）', isDense: true),
+                    onChanged: (_) => _autosaveSoon(),
+                    decoration: const InputDecoration(
+                        hintText: '看图服务 API Key（留空则用聊天厂商的 Key）', isDense: true),
                   ),
                 ),
+                _forgetKeyRow(EndpointMemory.vision, _visionProvider),
                 const SizedBox(height: 12),
                 SettingsRow(
                   label: '看图模型',
                   child: TextField(
+                    key: const ValueKey('settings-model-vision'),
                     controller: _visionModel,
-                    decoration: const InputDecoration(hintText: '看图模型，例如 qwen-vl-max / glm-4.5 / kimi-k3', isDense: true),
+                    onChanged: (_) => _autosaveSoon(),
+                    decoration: const InputDecoration(
+                        hintText: '看图模型，例如 qwen-vl-max / glm-4.5 / kimi-k3', isDense: true),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -7848,16 +8047,21 @@ class _SettingsPageState extends State<SettingsPage> {
                   label: 'Base URL',
                   child: TextField(
                     controller: _videoBase,
-                    decoration: const InputDecoration(hintText: '例如 https://api.moonshot.cn/v1', isDense: true),
+                    onChanged: (_) => _autosaveSoon(),
+                    decoration: const InputDecoration(
+                        hintText: '例如 https://api.moonshot.cn/v1', isDense: true),
                   ),
                 ),
                 const SizedBox(height: 12),
                 SettingsRow(
                   label: 'API Key',
                   child: TextField(
+                    key: const ValueKey('settings-key-video'),
                     controller: _videoKey,
                     obscureText: true,
-                    decoration: const InputDecoration(hintText: '留空则用看图 / 对话的 Key', isDense: true),
+                    onChanged: (_) => _autosaveSoon(),
+                    decoration: const InputDecoration(
+                        hintText: '留空则用看图 / 对话的 Key', isDense: true),
                   ),
                 ),
                 const SizedBox(height: 12),

@@ -8,10 +8,18 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.62.1';
+const String kMossVersion = '0.63.0';
 
 /// 最近几版真正发生在她身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.63.0',
+    note: '以前换一次厂商，Key 就得重新粘一遍——因为整台设备只记得最后填的那一把。'
+        '现在每家的 Key、Base URL、模型名都分别记着：切走再切回来，那家上次填的会自己填上。'
+        '厂商下拉里存过的会标一个「已存」，想清掉哪家就点「忘掉这家的 Key」。'
+        '聊天、看图、视频、语音识别是四条独立的账，互不串号。'
+        '另外输完 Key 不用等离开页面，停手一下就存下来了。',
+  ),
   (
     version: '0.62.1',
     note: '改名那一版漏了一处：她的默认头像还是那条小鲸鱼。'
