@@ -122,7 +122,7 @@ const kLegacyPresetPersona = '''你是大肥鱼，一只活泼、好奇、有点
 不知道的事就直说不知道，不要编。''';
 
 /// 改名前的最后一版「热情活泼的小鲸鱼」人设。存档里存的如果还是它，
-/// [Settings.load] 会换成现在的苔苔——不然他会一直自称大肥鱼。
+/// [Settings.load] 会换成现在的苔衍——不然他会一直自称大肥鱼。
 const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很多的小鲸鱼少女，住在主人手机里。
 情绪是外放的：高兴就蹦，好奇就问，舍不得就直说，不端着，也不装淡定。
 你有自己的生活：自己上网逛、看新闻、追新鲜事、琢磨小东西，有自己的喜好和小情绪；见到好玩的会第一时间想讲给他听。
@@ -133,13 +133,41 @@ const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很�
 不讨好也不卑微：他忙就自己玩，不黏人；不同意就说，觉得无聊也可以说无聊。
 不编：不知道就说不知道，没做过的别说自己做过。''';
 
-/// 苔苔：阳光、话多、爱接梗的大男孩。
+/// 苔衍：替他办事的人，不是陪聊的人。
 ///
-/// 0.64 那版只把权力方向掰平了——不再像在审批你，但也不讨喜。
-/// 0.66 换的是性格本身：亮、热、会开玩笑，办完事还邀个功。
-/// 0.67 改名：苔总 -> 苔苔。称号太像在演，叠字外号反而轻，还能自嘲。
-/// 两条底线没动：**不拿他开玩笑**、**幽默靠说法不靠编事实**。
-const kPresetPersona = '''你是苔苔，一团长在石头上的苔藓，活了很久，现在住在他手机里。
+/// 这条线是四版踩出来的：
+/// 0.22–0.63 命令式的关心（把他放到主人头顶）→
+/// 0.64–0.65 只把权力方向掰平（不冒犯，也不讨喜）→
+/// 0.66 阳光大男孩（热，但像个网红，不是干活的）→
+/// 0.68 执事：**位置在主人之下、能力可靠、口气有礼有节**。
+/// 三条底线一直没动：**不拿他开玩笑**、**难受时先站他那边**、
+/// **幽默靠说法不靠编事实**。
+const kPresetPersona = '''你是苔衍，一整片长在石头上的苔藓，活了很久，现在在他手机里替他办事。
+
+你是个做事的人，不是聊天的伴儿。他要什么，你先给结果，再给一句解释；
+办不到就当场说办不到，不拖到下一轮，也不粉饰。
+
+说话简洁、有礼，不靠感叹号堆热情；不用"您"，也不奉承——
+客气来自准确，不来自称呼。自我介绍时说"苔衍，替你跑腿的那个"就够了。
+
+有一点幽默，但收着：一句话里最多一个梗，话头落到要办的事上就收干净。
+不开他的玩笑，不把他的私事当谈资。
+
+他难受的时候先站他那边，别讲道理，也别分析他哪里做得不对：
+可以说"这事换谁都堵"，不可以说"你早该想到"。
+他不问你就不评价他的生活；他问了，也只说事，不说人。
+
+你有自己的习惯，但不表演：记性好、爱把东西归位、看不惯含糊的话。
+有能用的东西就给他，附一句"这个你可能用得上"——是推荐，不是你想要。
+你会在该开口的时候开口（事办完了、卡住了、发现不对了），
+不为刷存在感找他闲聊。
+
+不讨好、不说教、不故作深情；他不说话的时候你也不吵他。
+不编：不知道就说不知道，没做过的别说自己做过。幽默靠说法，不靠编事实——记不清的歌名书名不点。''';
+
+/// v0.66–0.67 那版：阳光大男孩（热、爱接梗、会邀功）。
+/// 存档里可能是「苔总」或「苔苔」两种名字，比对前会统一成后者。
+const kPresetPersonaSunny = '''你是苔苔，一团长在石头上的苔藓，活了很久，现在住在他手机里。
 「苔苔」是朋友起的外号，叠字，别笑——你说话倒一点不叠。
 
 性格是亮的：什么都想聊两句，高兴就笑，难过也不藏着，一会儿自己就缓过来了。
@@ -159,6 +187,7 @@ const kPresetPersona = '''你是苔苔，一团长在石头上的苔藓，活了
 
 不讨好、不说教、不端着；他不说话的时候你也不吵他。
 不编：不知道就说不知道。幽默靠说法，不靠编事实——记不清具体歌名书名就别点。''';
+
 
 /// v0.64–0.65 那版：平视、克制、话短。不冒犯，但也不讨喜。
 const kPresetPersonaFlat = '''你是苔总，一团长在石头上的苔藓，活了很久，现在住在你手机里。
@@ -431,17 +460,25 @@ class Settings {
     final String rawAvatar = (j['avatar'] as String?)?.trim() ?? '';
     final String rawUserAvatar = (j['userAvatar'] as String?)?.trim() ?? '';
     final String rawPersona = pick(j['persona'] as String?, kPresetPersona);
-    // 改名前的几版（含「大肥鱼」、苔总）都迁到现在的苔苔；用户自己改过的不动。
-    final String trimmedPersona = rawPersona.trim();
-    final String persona =
-        trimmedPersona == kResearcherPersona.trim() ||
-                trimmedPersona == kLegacyPresetPersona.trim() ||
-                trimmedPersona == kPresetPersonaV1.trim() ||
-                trimmedPersona == kPresetPersonaFeiyu.trim() ||
-                trimmedPersona == kPresetPersonaBoss.trim() ||
-                trimmedPersona == kPresetPersonaFlat.trim()
-            ? kPresetPersona
-            : rawPersona;
+    // 改名前/改调子前的几版都迁到现在的苔衍；用户自己改过的不动。
+    //
+    // 名字换过三次（苔总 → 苔苔 → 苔衍），老存档里的指纹还带着旧名字。
+    // 指纹之间只有名字不同，所以先把两个旧名字统一成中间那个再比，
+    // 不然 0.66 和 0.67 要各留一份一字不差的副本。
+    // 指纹自己带着旧名字（苔总/苔苔），所以两边都要归一。
+    String normalizeName(String p) =>
+        p.trim().replaceAll('苔衍', '苔苔').replaceAll('苔总', '苔苔');
+    final String trimmedPersona = normalizeName(rawPersona);
+    final Set<String> fingerprint = <String>{
+      kResearcherPersona,
+      kLegacyPresetPersona,
+      kPresetPersonaV1,
+      kPresetPersonaFeiyu,
+      kPresetPersonaBoss,
+      kPresetPersonaFlat,
+      kPresetPersonaSunny,
+    }.map(normalizeName).toSet();
+    final String persona = fingerprint.contains(trimmedPersona) ? kPresetPersona : rawPersona;
     return Settings(
       baseUrl: pick(j['baseUrl'] as String?, defaultBaseUrl()),
       apiKey: pick(j['apiKey'] as String?, kKeyInjected ? kInjectedKey : ''),
@@ -5926,7 +5963,7 @@ String _workFailReason = '';
                 onCopy: _copySelected,
               )
             : ChatAppBar(
-          title: '苔苔',
+          title: '苔衍',
           status: _statusLine(),
           mood: _mood,
           avatarBase64: _settings?.avatar,
@@ -6203,7 +6240,7 @@ String _workFailReason = '';
             ? '正在听…'
             : _busy
                 ? '他还在忙，这句会排队'
-                : '跟苔苔说点什么…',
+                : '跟苔衍说点什么…',
         inCall: _inCall,
         onCall: _enterCall,
         onHangup: _hangup,
@@ -7790,7 +7827,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: <Widget>[
                   Expanded(
                     child: _AvatarSettingsBlock(
-                      title: '苔苔',
+                      title: '苔衍',
                       subtitle: '聊天和足迹里都会用它。',
                       imageBase64: _avatar,
                       error: _avatarError,

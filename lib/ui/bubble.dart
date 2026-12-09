@@ -155,7 +155,7 @@ class MessageBubble extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Text(
-                    name ?? '苔苔',
+                    name ?? '苔衍',
                     style: AppType.label.copyWith(color: AppPalette.primary),
                   ),
                 ),

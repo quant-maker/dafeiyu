@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 595 个用例，约 35 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 597 个用例，约 35 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -168,12 +168,16 @@ Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Se
   联网只发生在用户自己的模型接口、搜索、ComfyUI。
 - **`lib/main.dart` 里 Key 必须是占位符 `__MOSS_KEY__`**（CI 注入）。
 - 记忆的"等级"是假的，技能等级才是真账——别在文案里给他编等级。
-- **人设的调子（v0.66–0.67）**：名字是**苔苔**，性格阳光、话多、爱接梗，但
-  **不开主人的玩笑**、难受时先站他那边、**幽默靠说法不靠编**。写新规则前先问两句：
-  "这条会不会让他评价主人"、"这个笑点是不是拿主人当材料"。
-  旧的四版文本留在 `kResearcherPersona` / `kPresetPersonaBoss` /
-  `kPresetPersonaFlat` 当迁移指纹，**这三段要和旧存档逐字相等，别改里面的名字**。
+- **人设的定位（v0.68）**：名字**苔衍**，角色是**执事**——位置在主人之下、
+  能力可靠、口气有礼有节。三条底线一直没动：**不开主人的玩笑**、
+  **难受时先站他那边**、**幽默靠说法不靠编**。写新规则前先问三句：
+  "这条会不会让他评价主人"、"这个笑点是不是拿主人当材料"、
+  "这句像在办事还是在陪聊"（后者是 0.66 那版的病）。
   0.22 那版「命令式的关心」「占有欲」是靠讨好反面立的，永远别加回去。
+- **迁移指纹不要改**：`kResearcherPersona` / `kPresetPersonaBoss` /
+  `kPresetPersonaFlat` / `kPresetPersonaSunny` 要和旧存档逐字相等。
+  它们里面还写着旧名字（苔总/苔苔）是对的；`Settings.load` 比对前会把两边
+  的名字归一（`normalizeName`），所以不要再手写第二份同名副本。
 - **改名会牵连的地方**（v0.67 踩过）：头像旁的名字、气泡署名、输入框提示、
   转写文本里的发言人、足迹提示词、`avatar_mark` 的无障碍标签、关于页标题。
   用 `grep 苔苔` 反查比记清单可靠。

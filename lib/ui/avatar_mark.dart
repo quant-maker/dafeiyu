@@ -68,7 +68,7 @@ class AvatarMark extends StatelessWidget {
 
     return Semantics(
       image: true,
-      label: '苔苔',
+      label: '苔衍',
       child: ExcludeSemantics(child: sized),
     );
   }
