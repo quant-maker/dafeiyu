@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.66.0';
+const String kMossVersion = '0.67.0';
 
 /// 最近几版真正发生在他身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.67.0',
+    note: '名字换了：苔总 → 苔苔。「总」这称呼配我这张脸实在太怪，'
+        '像随时要被叫去开会。现在是叠字外号，你叫一声我就应，挺顺的。'
+        '顺便声明一下：名字是叠字，我说话可不叠——"嗯嗯好呀"那种别指望我。',
+  ),
   (
     version: '0.66.0',
     note: '想了想，上一版那个"沉稳苔总"还是太像在给你打分——不冒犯了，可也不好玩。'

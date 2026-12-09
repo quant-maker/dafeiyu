@@ -13,7 +13,7 @@ String speakerOf(String role) {
     case 'user':
       return '主人';
     case 'assistant':
-      return '苔总';
+      return '苔苔';
     default:
       return role;
   }

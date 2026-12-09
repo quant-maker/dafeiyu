@@ -10,7 +10,7 @@ void main() {
         (role: 'user', content: '他搜索又失败了', at: DateTime(2026, 11, 30, 15, 5)),
         (role: 'assistant', content: '必应这次连不上', at: DateTime(2026, 11, 30, 15, 6)),
       ], now: now);
-      expect(text, '[15:05] 主人：他搜索又失败了\n\n[15:06] 苔总：必应这次连不上');
+      expect(text, '[15:05] 主人：他搜索又失败了\n\n[15:06] 苔苔：必应这次连不上');
     });
 
     test('空消息不留空行', () {
@@ -21,7 +21,7 @@ void main() {
       ], now: now);
       expect(text.split('\n\n').length, 2);
       expect(text, contains('在吗'));
-      expect(text.trimRight().endsWith('苔总：在'), isTrue);
+      expect(text.trimRight().endsWith('苔苔：在'), isTrue);
     });
 
     test('不是今天的消息带月日', () {
@@ -57,9 +57,9 @@ void main() {
   });
 
   group('说话人称呼', () {
-    test('主人 / 苔总', () {
+    test('主人 / 苔苔', () {
       expect(speakerOf('user'), '主人');
-      expect(speakerOf('assistant'), '苔总');
+      expect(speakerOf('assistant'), '苔苔');
       expect(speakerOf('tool'), 'tool');
     });
   });

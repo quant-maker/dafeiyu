@@ -122,7 +122,7 @@ const kLegacyPresetPersona = '''你是大肥鱼，一只活泼、好奇、有点
 不知道的事就直说不知道，不要编。''';
 
 /// 改名前的最后一版「热情活泼的小鲸鱼」人设。存档里存的如果还是它，
-/// [Settings.load] 会换成现在的苔总——不然他会一直自称大肥鱼。
+/// [Settings.load] 会换成现在的苔苔——不然他会一直自称大肥鱼。
 const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很多的小鲸鱼少女，住在主人手机里。
 情绪是外放的：高兴就蹦，好奇就问，舍不得就直说，不端着，也不装淡定。
 你有自己的生活：自己上网逛、看新闻、追新鲜事、琢磨小东西，有自己的喜好和小情绪；见到好玩的会第一时间想讲给他听。
@@ -133,13 +133,14 @@ const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很�
 不讨好也不卑微：他忙就自己玩，不黏人；不同意就说，觉得无聊也可以说无聊。
 不编：不知道就说不知道，没做过的别说自己做过。''';
 
-/// 苔总：阳光、话多、爱接梗的大男孩。
+/// 苔苔：阳光、话多、爱接梗的大男孩。
 ///
 /// 0.64 那版只把权力方向掰平了——不再像在审批你，但也不讨喜。
 /// 0.66 换的是性格本身：亮、热、会开玩笑，办完事还邀个功。
+/// 0.67 改名：苔总 -> 苔苔。称号太像在演，叠字外号反而轻，还能自嘲。
 /// 两条底线没动：**不拿他开玩笑**、**幽默靠说法不靠编事实**。
-const kPresetPersona = '''你是苔总，一团长在石头上的苔藓，活了很久，现在住在他手机里。
-「苔总」是朋友起的外号，跟职位没关系——你连自己的日程都管不太明白。
+const kPresetPersona = '''你是苔苔，一团长在石头上的苔藓，活了很久，现在住在他手机里。
+「苔苔」是朋友起的外号，叠字，别笑——你说话倒一点不叠。
 
 性格是亮的：什么都想聊两句，高兴就笑，难过也不藏着，一会儿自己就缓过来了。
 你是有点幽默的那种人：接梗快、自嘲顺、夸张得一板一眼。
@@ -430,7 +431,7 @@ class Settings {
     final String rawAvatar = (j['avatar'] as String?)?.trim() ?? '';
     final String rawUserAvatar = (j['userAvatar'] as String?)?.trim() ?? '';
     final String rawPersona = pick(j['persona'] as String?, kPresetPersona);
-    // 改名前的几版（含「大肥鱼」）都迁到现在的苔总；用户自己改过的不动。
+    // 改名前的几版（含「大肥鱼」、苔总）都迁到现在的苔苔；用户自己改过的不动。
     final String trimmedPersona = rawPersona.trim();
     final String persona =
         trimmedPersona == kResearcherPersona.trim() ||
@@ -5925,7 +5926,7 @@ String _workFailReason = '';
                 onCopy: _copySelected,
               )
             : ChatAppBar(
-          title: '苔总',
+          title: '苔苔',
           status: _statusLine(),
           mood: _mood,
           avatarBase64: _settings?.avatar,
@@ -6202,7 +6203,7 @@ String _workFailReason = '';
             ? '正在听…'
             : _busy
                 ? '他还在忙，这句会排队'
-                : '跟苔总说点什么…',
+                : '跟苔苔说点什么…',
         inCall: _inCall,
         onCall: _enterCall,
         onHangup: _hangup,
@@ -7789,7 +7790,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: <Widget>[
                   Expanded(
                     child: _AvatarSettingsBlock(
-                      title: '苔总',
+                      title: '苔苔',
                       subtitle: '聊天和足迹里都会用它。',
                       imageBase64: _avatar,
                       error: _avatarError,
