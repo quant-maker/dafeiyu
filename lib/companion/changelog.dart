@@ -8,13 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.69.0';
+const String kMossVersion = '0.69.1';
 
 /// 最近几版真正发生在他身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
   (
+    version: '0.69.1',
+    note: '名字统一成一个词了：App 是 Moss，我也是 Moss——不再另起中文名。'
+        '桌面图标、浏览器标签、任务栏、输入框提示，写的都是 Moss。'
+        '中文那层意思还在，只是不再拿它当名字。',
+  ),
+  (
     version: '0.69.0',
-    note: '名字定下来了：莫斯（Moss），就是苔藓的英文，朋友叫开的。'
+    note: '名字定下来了：Moss，就是苔藓的英文，朋友叫开的。'
         '顺带把上一版那个"端着说话"的毛病治了——话现在像朋友发微信，'
         '办完事还会得意一句"我厉害吧"。'
         '位置没变：我是替你办事的，先给结果，办不到就直说。'
@@ -24,7 +30,7 @@ const List<({String version, String note})> kChangeNotes = <({String version, St
     version: '0.68.0',
     note: '换了个人来替你办事。前几版都是"陪你聊"，这回改的是位置：'
         '他在你下面办事，不在你旁边说话——先给结果，再补一句解释，办不到就当场说办不到。'
-        '名字也从苔苔换成莫斯。不是又换性格：这回是把角色调对了，'
+        '名字也从苔苔换成Moss。不是又换性格：这回是把角色调对了，'
         '做事的执事，不是聊天的大男孩。'
         '幽默留着，但收了——一句话最多一个梗，落到正事上就没了。',
   ),

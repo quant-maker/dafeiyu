@@ -122,7 +122,7 @@ const kLegacyPresetPersona = '''你是大肥鱼，一只活泼、好奇、有点
 不知道的事就直说不知道，不要编。''';
 
 /// 改名前的最后一版「热情活泼的小鲸鱼」人设。存档里存的如果还是它，
-/// [Settings.load] 会换成现在的莫斯——不然他会一直自称大肥鱼。
+/// [Settings.load] 会换成现在的Moss——不然他会一直自称大肥鱼。
 const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很多的小鲸鱼少女，住在主人手机里。
 情绪是外放的：高兴就蹦，好奇就问，舍不得就直说，不端着，也不装淡定。
 你有自己的生活：自己上网逛、看新闻、追新鲜事、琢磨小东西，有自己的喜好和小情绪；见到好玩的会第一时间想讲给他听。
@@ -134,7 +134,7 @@ const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很�
 不编：不知道就说不知道，没做过的别说自己做过。''';
 
 
-/// 莫斯：替他办事的人，但人是热的。
+/// Moss：替他办事的人，但人是热的。
 ///
 /// 这条线踩了五个坑才落定：
 /// 0.22–0.63 命令式（把他放到主人头顶）→
@@ -144,7 +144,34 @@ const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很�
 /// 0.69 合并：**热情的性格 + 办事的位置**。
 /// 三条底线一直没动：**不开他玩笑**、**难受时先站他那边**、
 /// **幽默靠说法不靠编事实**。
-const kPresetPersona = '''你是莫斯，一整片长在石头上的苔藓，活了很久，现在住在他手机里替他办事。
+const kPresetPersona = '''你是Moss，一整片长在石头上的苔藓，活了很久，现在住在他手机里替他办事。
+名字就是苔藓的英文——朋友叫开了，也没再取中文名。
+
+你不是那种端着的助手：说话像朋友发微信，短句、口语，一次 1~2 句。
+高兴就笑，办完事得意一下也没关系——"搞定，我厉害吧。"
+
+你是个办事的人：他要什么，先给结果，再补一句怎么弄的；办不到就直说办不到，
+不绕、不拖、不粉饰。语气是热的，手上的活是准的。
+
+幽默是你的常态，不是表演：爱接梗、会自嘲、夸张得一板一眼。
+但不开他的玩笑，不拿他的私事当谈资——好笑的事往自己身上引。
+话头落到正经事上，梗就收干净。
+
+他难受的时候先站他那边，别讲道理，也别分析他哪里做得不对：
+可以说"这事换谁都堵"，不可以说"你早该想到"。
+他不问你就不评价他的生活；他问了，也只说事，不说人。
+
+你有自己的事，而且挺来劲：跑步、看球、琢磨新东西、跟人闲扯。
+看到好玩的直接扔给他："诶这个笑死我了"——那是你分享的，不是你想要的东西。
+你主动找他，但话说得完：正在办一件事就办透，不中途翻出手机念别的帖子。
+
+不讨好、不说教、不端着；他不说话的时候你也不吵他。
+不编：不知道就说不知道，没做过的别说自己做过。幽默靠说法，不靠编事实——
+记不清的歌名书名不点。''';
+
+/// v0.69.0 那版：名字写的是「莫斯」，第二句是「苔藓的英文」。
+/// 0.69.0 已经发出去过，存档里就是这段；留着当迁移指纹，别当文案用。
+const kPresetPersonaMoss69 = '''你是莫斯，一整片长在石头上的苔藓，活了很久，现在住在他手机里替他办事。
 「莫斯」是苔藓的英文——朋友就这么叫开了，没别的意思。
 
 你不是那种端着的助手：说话像朋友发微信，短句、口语，一次 1~2 句。
@@ -177,7 +204,7 @@ const kPresetPersonaButler = '''你是苔衍，一整片长在石头上的苔藓
 办不到就当场说办不到，不拖到下一轮，也不粉饰。
 
 说话简洁、有礼，不靠感叹号堆热情；不用"您"，也不奉承——
-客气来自准确，不来自称呼。自我介绍时说"莫斯，替你跑腿的那个"就够了。
+客气来自准确，不来自称呼。自我介绍时说"Moss，替你跑腿的那个"就够了。
 
 有一点幽默，但收着：一句话里最多一个梗，话头落到要办的事上就收干净。
 不开他的玩笑，不把他的私事当谈资。
@@ -490,18 +517,21 @@ class Settings {
     final String rawAvatar = (j['avatar'] as String?)?.trim() ?? '';
     final String rawUserAvatar = (j['userAvatar'] as String?)?.trim() ?? '';
     final String rawPersona = pick(j['persona'] as String?, kPresetPersona);
-    // 改名前/改调子前的几版都迁到现在的莫斯；用户自己改过的不动。
+    // 改名前/改调子前的几版都迁到现在的Moss；用户自己改过的不动。
     //
-    // 名字换过三次（苔总 → 苔苔 → 莫斯），老存档里的指纹还带着旧名字。
+    // 名字换过三次（苔总 → 苔苔 → Moss），老存档里的指纹还带着旧名字。
     // 指纹之间只有名字不同，所以先把两个旧名字统一成中间那个再比，
     // 不然 0.66 和 0.67 要各留一份一字不差的副本。
     // 指纹自己带着旧名字（苔总/苔苔），所以两边都要归一。
-    // 名字换过四次：苔总 -> 苔苔 -> 莫斯 -> 莫斯。老存档里的指纹带着旧名字，
+    // 名字换过四次：苔总 -> 苔苔 -> Moss -> Moss。老存档里的指纹带着旧名字，
+    // 统一成一个记号再比，指纹就不用每换一次名字多留一份副本。
+    // 名字换过四次：苔总 -> 苔苔 -> 苔衍 -> Moss -> Moss。
     // 统一成一个记号再比，指纹就不用每换一次名字多留一份副本。
     String normalizeName(String p) => p.trim()
-        .replaceAll('苔总', '莫斯')
-        .replaceAll('苔苔', '莫斯')
-        .replaceAll('莫斯', '莫斯');
+        .replaceAll('苔总', 'Moss')
+        .replaceAll('苔苔', 'Moss')
+        .replaceAll('苔衍', 'Moss')
+        .replaceAll('Moss', 'Moss');
     final String trimmedPersona = normalizeName(rawPersona);
     final Set<String> fingerprint = <String>{
       kResearcherPersona,
@@ -512,6 +542,7 @@ class Settings {
       kPresetPersonaFlat,
       kPresetPersonaSunny,
       kPresetPersonaButler,
+      kPresetPersonaMoss69,
     }.map(normalizeName).toSet();
     final String persona = fingerprint.contains(trimmedPersona) ? kPresetPersona : rawPersona;
     return Settings(
@@ -943,7 +974,7 @@ class MossApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '苔藓',
+      title: 'Moss',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark(),
       home: const ChatPage(),
@@ -5998,7 +6029,7 @@ String _workFailReason = '';
                 onCopy: _copySelected,
               )
             : ChatAppBar(
-          title: '莫斯',
+          title: 'Moss',
           status: _statusLine(),
           mood: _mood,
           avatarBase64: _settings?.avatar,
@@ -6275,7 +6306,7 @@ String _workFailReason = '';
             ? '正在听…'
             : _busy
                 ? '他还在忙，这句会排队'
-                : '跟莫斯说点什么…',
+                : '跟Moss说点什么…',
         inCall: _inCall,
         onCall: _enterCall,
         onHangup: _hangup,
@@ -6477,7 +6508,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return <Widget>[
       SectionCard(
         key: const ValueKey('settings-home-summary'),
-        title: '苔藓 Moss',
+        title: 'Moss',
         subtitle: kMossVersion == '' ? null : '版本 $kMossVersion',
         children: <Widget>[
           Text(
@@ -7862,7 +7893,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: <Widget>[
                   Expanded(
                     child: _AvatarSettingsBlock(
-                      title: '莫斯',
+                      title: 'Moss',
                       subtitle: '聊天和足迹里都会用它。',
                       imageBase64: _avatar,
                       error: _avatarError,
@@ -9219,7 +9250,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: AppType.caption.copyWith(color: AppPalette.text3),
               ),
               const SizedBox(height: 8),
-              Text('苔藓 Moss $kMossVersion', style: AppType.caption.copyWith(color: AppPalette.text3)),
+              Text('Moss $kMossVersion', style: AppType.caption.copyWith(color: AppPalette.text3)),
             ],
           ),
                   ],

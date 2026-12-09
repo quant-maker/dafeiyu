@@ -23,7 +23,7 @@ void main() {
             baseUrl: 'https://api.deepseek.com/v1',
             apiKey: 'sk-test',
             model: 'deepseek-chat',
-            persona: '莫斯',
+            persona: 'Moss',
           ),
           memory: null,
         ),

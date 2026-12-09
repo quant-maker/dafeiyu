@@ -1,6 +1,6 @@
 # AGENTS.md
 
-给接手这个仓库的编码 agent 看的说明书。产品是「苔藓 Moss」——一个装进口袋的 AI 伴侣
+给接手这个仓库的编码 agent 看的说明书。产品叫 **Moss**（苔藓；中文名不再对外使用，只在这份文档里当解释）——一个装进口袋的 AI 伴侣
 （Dart/Flutter，Android + Web 一套代码）。仓库目录名仍然是 `dafeiyu`，别改名：
 CI、签名、发布脚本、模型下载地址都指着这个名字。
 
@@ -168,7 +168,7 @@ Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Se
   联网只发生在用户自己的模型接口、搜索、ComfyUI。
 - **`lib/main.dart` 里 Key 必须是占位符 `__MOSS_KEY__`**（CI 注入）。
 - 记忆的"等级"是假的，技能等级才是真账——别在文案里给他编等级。
-- **人设的定位（v0.69）**：名字**莫斯**，角色是**替你办事的人**——位置在主人
+- **人设的定位（v0.69）**：名字**Moss**，角色是**替你办事的人**——位置在主人
   之下，但**人是热的**（说话像朋友、办完事会得意、玩笑是常态）。
   0.68 那版是冷执事，被主人否了；0.66 那版只热不办事，也被否了。
   三条底线一直没动：**不开主人的玩笑**、**难受时先站他那边**、
@@ -177,13 +177,13 @@ Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Se
   "这句像在办事还是在陪聊"。
   0.22 那版「命令式的关心」「占有欲」是靠讨好反面立的，永远别加回去。
 - **迁移指纹不要改**：`kResearcherPersona` / `kPresetPersonaBoss` /
-  `kPresetPersonaFlat` / `kPresetPersonaSunny` / `kPresetPersonaButler`
-  要和旧存档逐字相等。
+  `kPresetPersonaFlat` / `kPresetPersonaSunny` / `kPresetPersonaButler` /
+  `kPresetPersonaMoss69` 要和旧存档逐字相等。
   它们里面还写着旧名字（苔总/苔苔）是对的；`Settings.load` 比对前会把两边
   的名字归一（`normalizeName`），所以不要再手写第二份同名副本。
 - **改名会牵连的地方**（v0.67 踩过）：头像旁的名字、气泡署名、输入框提示、
   转写文本里的发言人、足迹提示词、`avatar_mark` 的无障碍标签、关于页标题。
-  用 `grep 莫斯` 反查比记清单可靠。
+  用 `grep Moss` 反查比记清单可靠。
 
 ---
 

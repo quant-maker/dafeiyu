@@ -169,7 +169,7 @@ jobs:
         run: |
           PLIST=macos/Runner/Info.plist
           /usr/libexec/PlistBuddy -c 'Delete :CFBundleDisplayName' "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string 苔藓' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string Moss' "$PLIST"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST"
           PROJ=macos/Runner.xcodeproj/project.pbxproj
           sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = [^;]*;/PRODUCT_BUNDLE_IDENTIFIER = app.moss.moss;/g' "$PROJ"

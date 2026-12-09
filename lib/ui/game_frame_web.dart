@@ -2,7 +2,7 @@
 /// web 上渲染游戏页面：一个 iframe。
 ///
 /// 用 iframe 而不是把 HTML 插进页面，是为了让游戏自己的 CSS/JS 关在框里：
-/// 他写的 `body{background:black}` 不会把苔藓的界面一起刷黑。
+/// 他写的 `body{background:black}` 不会把 Moss 的界面一起刷黑。
 ///
 /// 两种来源：
 /// · [html]：他写的一段 HTML，塞进 srcdoc

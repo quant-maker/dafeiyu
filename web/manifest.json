@@ -1,11 +1,11 @@
 {
-    "name": "苔藓 Moss",
-    "short_name": "苔藓",
+    "name": "Moss",
+    "short_name": "Moss",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#050607",
     "theme_color": "#050607",
-    "description": "苔藓 Moss：住在他手机里的一团长在石头上的苔藓。",
+    "description": "Moss：住在他手机里的一团长在石头上的苔藓。",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

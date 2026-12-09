@@ -27,10 +27,10 @@ void main() {
     });
 
     test('normalizes whitespace and dedupes names', () {
-      const raw = '{"entities":[{"name":" 莫 斯 "},{"name":"莫斯"}],"edges":[]}';
+      const raw = '{"entities":[{"name":" Moss "},{"name":"Moss"}],"edges":[]}';
       final g = parseGraph(raw);
       expect(g.entities, hasLength(1));
-      expect(g.entities.first.name, '莫斯');
+      expect(g.entities.first.name, 'Moss');
     });
 
     test('maps chinese kinds and unknown kinds', () {

@@ -13,7 +13,7 @@ void main() {
   group('主动开口用的是同一份上下文', () {
     test('角色按原样保留：他说过的仍然是 assistant', () {
       final convo = proactiveConvo(
-        systemPrompt: '你是莫斯',
+        systemPrompt: '你是Moss',
         history: _chat(3),
         nudge: '你在想要不要说话',
       );
