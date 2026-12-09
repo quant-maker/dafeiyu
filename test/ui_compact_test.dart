@@ -60,6 +60,25 @@ void main() {
     expect(find.text('新会话'), findsOneWidget);
   });
 
+  testWidgets('阈值卡在 480：479 收起，480 放开', (tester) async {
+    // 这个数是给手机用的（常见 360–430dp）。Web 上被当成 980 宽的那回，
+    // 就是因为没有 viewport meta —— 真机上必须落进 < 480 这一侧。
+    tester.view.physicalSize = const Size(479, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_phone(_bar(), width: 479));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('more-menu')), findsOneWidget);
+    expect(find.byTooltip('设置'), findsNothing);
+
+    tester.view.physicalSize = const Size(480, 844);
+    await tester.pumpWidget(_phone(_bar(), width: 480));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('more-menu')), findsNothing);
+    expect(find.byTooltip('设置'), findsOneWidget);
+  });
+
   testWidgets('手机上输入框前只有一个「＋」，发图片不再占一格', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

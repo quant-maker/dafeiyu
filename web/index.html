@@ -20,6 +20,10 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="苔藓 Moss：住在他手机里的一团长在石头上的苔藓。">
   <meta name="theme-color" content="#050607">
+  <!-- 没有这行，手机浏览器会按 980px 排版再整体缩小：
+       UI 看着"字小、图标挤"，顶部还会以为屏幕很宽而摆出一排键。
+       Flutter 的默认模板里有，这里被删掉过（v0.67.1 补回）。 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
