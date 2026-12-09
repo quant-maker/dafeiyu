@@ -2,7 +2,7 @@
 ///
 /// DSH 里 `web_search` 工具本身不抓任何搜索引擎，它只调 `ctx.web.search()`；
 /// 真正干活的是可插拔的 provider（`deepseek-search-api`、`exa`、`deepseek-official`
-/// 等），换一家只改配置。Moss之前把「抓 360 的 HTML」写死在流程里，
+/// 等），换一家只改配置。Moss 之前把「抓 360 的 HTML」写死在流程里，
 /// 哪家页面一改版就全废——这不是他笨，是结构没分层。
 ///
 /// 实测（本机，2026-12）：api.deepseek.com 被断连（和 github 同一类问题），

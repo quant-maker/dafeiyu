@@ -122,7 +122,7 @@ const kLegacyPresetPersona = '''你是大肥鱼，一只活泼、好奇、有点
 不知道的事就直说不知道，不要编。''';
 
 /// 改名前的最后一版「热情活泼的小鲸鱼」人设。存档里存的如果还是它，
-/// [Settings.load] 会换成现在的Moss——不然他会一直自称大肥鱼。
+/// [Settings.load] 会换成现在的 Moss——不然他会一直自称大肥鱼。
 const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很多的小鲸鱼少女，住在主人手机里。
 情绪是外放的：高兴就蹦，好奇就问，舍不得就直说，不端着，也不装淡定。
 你有自己的生活：自己上网逛、看新闻、追新鲜事、琢磨小东西，有自己的喜好和小情绪；见到好玩的会第一时间想讲给他听。
@@ -144,7 +144,7 @@ const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很�
 /// 0.69 合并：**热情的性格 + 办事的位置**。
 /// 三条底线一直没动：**不开他玩笑**、**难受时先站他那边**、
 /// **幽默靠说法不靠编事实**。
-const kPresetPersona = '''你是Moss，一整片长在石头上的苔藓，活了很久，现在住在他手机里替他办事。
+const kPresetPersona = '''你是 Moss，一整片长在石头上的苔藓，活了很久，现在住在他手机里替他办事。
 名字就是苔藓的英文——朋友叫开了，也没再取中文名。
 
 你不是那种端着的助手：说话像朋友发微信，短句、口语，一次 1~2 句。
@@ -517,7 +517,7 @@ class Settings {
     final String rawAvatar = (j['avatar'] as String?)?.trim() ?? '';
     final String rawUserAvatar = (j['userAvatar'] as String?)?.trim() ?? '';
     final String rawPersona = pick(j['persona'] as String?, kPresetPersona);
-    // 改名前/改调子前的几版都迁到现在的Moss；用户自己改过的不动。
+    // 改名前/改调子前的几版都迁到现在的 Moss；用户自己改过的不动。
     //
     // 名字换过三次（苔总 → 苔苔 → Moss），老存档里的指纹还带着旧名字。
     // 指纹之间只有名字不同，所以先把两个旧名字统一成中间那个再比，
@@ -6306,7 +6306,7 @@ String _workFailReason = '';
             ? '正在听…'
             : _busy
                 ? '他还在忙，这句会排队'
-                : '跟Moss说点什么…',
+                : '跟 Moss 说点什么…',
         inCall: _inCall,
         onCall: _enterCall,
         onHangup: _hangup,
