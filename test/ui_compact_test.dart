@@ -17,7 +17,7 @@ Widget _phone(Widget child, {double width = 390}) {
 }
 
 ChatAppBar _bar() => ChatAppBar(
-      title: '苔衍',
+      title: '莫斯',
       status: '在的',
       mood: SceneMood.idle,
       onFootprints: () {},

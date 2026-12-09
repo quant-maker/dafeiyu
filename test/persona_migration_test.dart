@@ -60,7 +60,7 @@ void main() {
     expect(s.persona, isNot(contains('不邀功')));
   });
 
-  test('阳光版也会被换成执事版', () async {
+  test('阳光版也会被换成合并版', () async {
     SharedPreferences.setMockInitialValues({
       'moss.settings.v3': '{"persona":${_json(kPresetPersonaSunny)},'
           '"baseUrl":"https://x/v1","apiKey":"k","model":"m"}',
@@ -68,16 +68,17 @@ void main() {
 
     final Settings s = await Settings.load();
     expect(s.persona, kPresetPersona);
-    expect(s.persona, isNot(contains('我厉害吧')));
+    // 合并版保留了"办完事得意一下"，所以标记要用只有新版才有的那句
+    expect(s.persona, contains('语气是热的，手上的活是准的'));
   });
 
-  test('执事版：位置在下面，但不低声下气', () {
+  test('合并版：位置在下面，人是热的', () {
     // 他是办事的人：先给结果，办不到当场说。
     expect(kPresetPersona, contains('先给结果'));
-    expect(kPresetPersona, contains('当场说办不到'));
-    // 客气来自准确，不来自称呼——别写成"您"式谄媚，也别写回权力感。
-    expect(kPresetPersona, contains('不用"您"'));
-    expect(kPresetPersona, contains('客气来自准确'));
+    expect(kPresetPersona, contains('办不到就直说办不到'));
+    // 热在语气上，准在手上：别写回冷执事，也别写回权力感。
+    expect(kPresetPersona, contains('语气是热的，手上的活是准的'));
+    expect(kPresetPersona, contains('我厉害吧'));
     expect(kPresetPersona, isNot(contains('命令式')));
     expect(kPresetPersona, isNot(contains('占有欲')));
 

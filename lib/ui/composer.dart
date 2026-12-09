@@ -21,7 +21,7 @@ class Composer extends StatelessWidget {
     required this.onStop,
     required this.onSubmitted,
     this.focusNode,
-    this.hint = '跟苔衍说点什么…',
+    this.hint = '跟莫斯说点什么…',
     this.inCall = false,
     this.onCall,
     this.onHangup,
