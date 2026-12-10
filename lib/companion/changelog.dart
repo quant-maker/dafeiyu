@@ -8,10 +8,20 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.74.0';
+const String kMossVersion = '0.75.0';
 
 /// 最近几版真正发生在他身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.75.0',
+    note: '先回答你问的那两件事。它不是权限问题：我写的是 App 自己的私有目录，'
+        '安卓对这块不给也不该给任何权限，所以你去系统里找不到要开的开关——'
+        '我在「详情」里写清了真该看的两步（应用权限里存储有没有被禁、清一次缓存再试），'
+        '还有能直接拷给我的原始报错。第二件事你说得对：存不住也得好用。'
+        '现在保存不再因为存储失败而报错，改完的地址和 Key 当场就生效，'
+        '这次打开期间照常用；按钮会说清是「已保存」「临时保存」还是「存不进」，'
+        '点它就能看存到了哪一层。',
+  ),
   (
     version: '0.74.0',
     note: '你截图里那句 channel-error 我认了：那是我一直把配置交给手机系统的共享存储，'

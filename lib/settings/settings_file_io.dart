@@ -1,47 +1,94 @@
 import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
+import 'settings_file.dart';
 
 /// `flutter test` 里没有插件、也不该往真实磁盘写：整个文件层直接短路，
 /// 让测试仍旧走 SharedPreferences 的 mock（不然 channel 不回话，保存会卡住）。
-bool get _inTest => Platform.environment['FLUTTER_TEST'] == 'true';
-
-/// 设置文件放在 App 私有目录（安卓 `/data/user/0/app.moss.moss/files/moss/`），
-/// 卸载才会没，清缓存不影响。
-Future<File?> _settingsFile() async {
-  final Directory base = await getApplicationSupportDirectory();
-  final Directory dir =
-      Directory('${base.path}${Platform.pathSeparator}moss');
-  if (!await dir.exists()) {
-    await dir.create(recursive: true);
-  }
-  return File('${dir.path}${Platform.pathSeparator}settings.json');
-}
-
-/// 读不到（没有文件、没权限、插件不在）都返回 null——调用方会退回去读 prefs。
-Future<String?> readSettingsJson() async {
-  if (_inTest) return null;
+bool get _inTest {
   try {
-    final File? f = await _settingsFile();
-    if (f == null || !await f.exists()) return null;
-    final String raw = await f.readAsString();
-    return raw.trim().isEmpty ? null : raw;
-  } catch (_) {
-    return null;
-  }
-}
-
-/// 先写临时文件再改名：写到一半被杀掉也不会留下半截 JSON。
-Future<bool> writeSettingsJson(String json) async {
-  if (_inTest) return false;
-  try {
-    final File? f = await _settingsFile();
-    if (f == null) return false;
-    final File tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(json, flush: true);
-    await tmp.rename(f.path);
-    return true;
+    return Platform.environment['FLUTTER_TEST'] == 'true';
   } catch (_) {
     return false;
   }
+}
+
+const String _fileName = 'settings.json';
+const String _dirName = 'moss';
+
+/// 候选目录，按"活得久"排：
+///
+/// 1. 私有数据目录。安卓上 `Directory.systemTemp` 是 `/data/user/0/<包名>/cache`，
+///    上一层就是 `/data/user/0/<包名>`——App 自己的地盘，读写不要任何权限，
+///    卸载才会没。**这条路不经过插件**，prefs/path_provider 全挂也照走。
+/// 2. 缓存目录：系统清缓存会没，但总比丢掉强。
+/// 3. 桌面上再兜一个用户数据目录（`%APPDATA%` / `$HOME`）和系统临时目录。
+List<Directory> _candidates() {
+  final List<Directory> out = <Directory>[];
+  final String sep = Platform.pathSeparator;
+  final bool sandboxed = Platform.isAndroid || Platform.isIOS;
+  if (sandboxed) {
+    try {
+      final Directory tmp = Directory.systemTemp;
+      out.add(Directory('${tmp.parent.path}$sep$_dirName'));
+      out.add(Directory('${tmp.path}$sep$_dirName'));
+    } catch (_) {
+      // 连临时目录都问不出来，往下走桌面那套兜底。
+    }
+  }
+  try {
+    final String? home =
+        Platform.environment['APPDATA'] ?? Platform.environment['HOME'];
+    if (home != null && home.isNotEmpty) {
+      out.add(Directory('$home$sep$_dirName'));
+    }
+  } catch (_) {}
+  try {
+    out.add(Directory('${Directory.systemTemp.path}$sep$_dirName'));
+  } catch (_) {}
+  return out;
+}
+
+/// 读的时候按同样的顺序试一遍，第一个能读到的算数。
+Future<String?> readSettingsJson() async {
+  if (_inTest) return null;
+  for (final Directory dir in _candidates()) {
+    try {
+      final File f = File('${dir.path}${Platform.pathSeparator}$_fileName');
+      if (!await f.exists()) continue;
+      final String raw = await f.readAsString();
+      if (raw.trim().isNotEmpty) return raw;
+    } catch (_) {
+      continue;
+    }
+  }
+  return null;
+}
+
+/// 先写临时文件再改名：写到一半被杀掉也不会留下半截 JSON。
+Future<SettingsWriteResult> writeSettingsJson(String json) async {
+  if (_inTest) {
+    return const SettingsWriteResult(SettingsStore.none, '测试环境不写盘');
+  }
+  final List<Directory> dirs = _candidates();
+  final bool sandboxed = Platform.isAndroid || Platform.isIOS;
+  final List<String> failures = <String>[];
+  for (int i = 0; i < dirs.length; i++) {
+    final Directory dir = dirs[i];
+    try {
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final File f = File('${dir.path}${Platform.pathSeparator}$_fileName');
+      final File tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(json, flush: true);
+      await tmp.rename(f.path);
+      // 安卓/iOS 上第 0 层是私有数据目录，第 1 层是缓存；
+      // 桌面没有沙箱，写进用户目录都算持久。
+      final SettingsStore store = sandboxed && i > 0
+          ? SettingsStore.cache
+          : SettingsStore.data;
+      return SettingsWriteResult(store, f.path);
+    } catch (e) {
+      failures.add('${dir.path}: $e');
+    }
+  }
+  return SettingsWriteResult(SettingsStore.none, failures.join('；'));
 }

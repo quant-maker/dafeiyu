@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 611 个用例，约 70 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 614 个用例，约 70 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -136,30 +136,37 @@ docs/memory-design.md  记忆系统的设计文档
 - 设置页只有一枚保存按钮（`settings-save`）：`_dirty` 时是主色 + 「保存」，
   存完变灰 + 勾 + 「已保存」，失败是红色 + 「保存失败」。
 
-### 设置存哪（v0.74.0 起以文件为准）
+### 设置存哪（v0.74 → 0.75）
 
-- `Settings` 现在**先写文件**：`<App 私有目录>/moss/settings.json`
-  （`lib/settings/settings_file*.dart`，条件导入；web 上没有文件，仍旧走 prefs）。
-  先写 `.tmp` 再 rename，写一半被杀不会留半截 JSON。
-- shared_preferences 只当**兼容副本**：写失败只记日志，不算保存失败。
-  0.73 之前它是唯一去处，而那条 Pigeon 通道会整条断掉——
-  `PlatformException(channel-error, Unable to establish connection on channel:
-  dev.flutter.pigeon.shared_preferences_android.SharedPreferencesApi.getAll)`，
-  一断就"保存失败"（主人 12-10 报的）。**别再让任何关键数据只靠 prefs。**
-- `load()`：文件优先；没有文件就退回 prefs，读到之后立刻搬进文件。
-  prefs 抛异常也只是 `debugPrint`，不许崩到界面上。
-- 失败文案过 `describeSaveError()`，认不出的原样返回。
-- 老测试用的 `SharedPreferences.setMockInitialValues` 仍然有效：文件那层在
-  `flutter test` 里**整层短路**（`FLUTTER_TEST` 环境变量 → 读返 null、写返 false），
-  否则 path_provider 的 channel 在 fake async 下不回话，保存永远卡在半路，
-  `settings_nav_test` 那几条会全部超时。加文件/插件类 IO 都要留这么一道短路。
+- `Settings.save()` 返回 `SettingsWriteResult(store, detail)`，**不再抛异常**。
+  `SettingsStore.data` = 私有目录（重启还在）/ `.cache` = 只在缓存里 /
+  `.none` = 哪儿都没写进去。设置页据此显示「已保存 / 临时保存 / 存不进」，
+  点非 data 的按钮弹「详情」：存到哪、每层为什么没成、两步可操作的办法、复制按钮。
+- 顺序：**文件 → prefs**。文件成功就结束；文件只到缓存或没成，prefs 能救一次
+  （安卓的 prefs 是持久数据，等同 data 层）；都不行才返回 `none`。
+- 文件路径**不经过任何插件**（0.74 用 path_provider，被"通道全断"一起带下水）：
+  安卓/iOS 从 `Directory.systemTemp` 推——`/data/user/0/<包名>/cache` 的上一层
+  就是私有数据目录 → `<data>/moss/settings.json`，兜底 `<cache>/moss/settings.json`；
+  桌面走 `%APPDATA%`/`$HOME`，再兜临时目录。先写 `.tmp` 再 rename。
+- **权限**：写的是 App 私有目录，安卓不需要任何存储权限，也没有授权弹窗。
+  别再在文案里说"去开存储权限"——主人 12-10 就被这句话带偏过。
+- `load()`：文件优先；没有文件退回 prefs，读到就搬进文件。prefs 抛异常只
+  `debugPrint`，不许崩。
+- 为了能测"通道全断"，`Settings.prefsLoader` 是 `@visibleForTesting` 的注入缝；
+  测试里换成会抛的实现即可。
+- 文件那层在 `flutter test` 里**整层短路**（`FLUTTER_TEST` 环境变量 → 读返 null、
+  写返 `none`），否则插件 channel 在 fake async 下不回话，保存永远卡在半路。
+  加文件/插件类 IO 都要留这么一道短路。
+- **存不住也必须能用**：`_openSettings` 退出时用页面带回来的那份 Settings
+  （不再是"一律回盘上读"）；只有系统返回手势（没带结果）才 `Settings.load()`。
+  0.74 在 `await s.save()` 抛异常后直接放弃，主人改完等于白改。
 
 ### 设置保存（v0.70.0 起有两条路）
 
 - 自动保存仍在（换页、回目录、700ms 防抖都会写盘），但**不能只靠它**：
   主人报过"填完配置，聊天还在用旧地址"。
-- 右上角「保存」按钮（`settings-save`）立刻写盘并弹一句回执；写失败会变成红字
-  「保存失败」，不再静默吞掉。
+- 右上角「保存」按钮（`settings-save`）立刻写盘并弹一句回执；存不住时按钮变红、
+  写「存不进」，点它看「详情」——不再是 0.71 那个「保存失败」，也不再静默。
 - 从设置页返回后，聊天页**一律 `Settings.load()` 重新读盘**，不再只信 pop 带回来的
   那个对象——AppBar 返回、系统返回手势、页面内保存是三条不同的路。
 - 网络错误一律过 `lib/companion/net_error.dart` 的 `friendlyNetError()`：

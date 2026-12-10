@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moss/main.dart';
 import 'package:moss/ui/skin.dart';
@@ -188,5 +189,47 @@ void main() {
     expect(saved['skin'], 'glaze');
     // 老字段仍写一份，0.70 的存档读得懂
     expect(saved['glazeAvatar'], isTrue);
+  });
+
+  testWidgets('存储全断的时候：按钮变「存不进」、点它给详情，界面照样能用',
+      (WidgetTester tester) async {
+    // 主人 12-10 的原话："即便无法保存到文件系统也应该可以像之前那样能用才行"。
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(() => Settings.prefsLoader = null);
+    Settings.prefsLoader = () async => throw PlatformException(
+          code: 'channel-error',
+          message: 'Unable to establish connection on channel: '
+              '"dev.flutter.pigeon.shared_preferences_android.'
+              'SharedPreferencesApi.getAll", null, null',
+        );
+    await pumpSettings(tester);
+
+    // 换页就自动存一次，这一存注定失败
+    await tester.tap(find.byKey(const ValueKey('settings-open-model')));
+    await tester.pumpAndSettle();
+    expect(find.text('存不进'), findsOneWidget, reason: '存不住要当场说出来');
+
+    // 默认界面上不许出现 Pigeon 的类名/通道名——那是给"详情"用的
+    expect(find.textContaining('channel-error'), findsNothing);
+    expect(find.textContaining('pigeon'), findsNothing);
+
+    // 还能改、还能点：点按钮看详情（这里才说清每层为什么没成）
+    await tester.enterText(
+      find.byKey(const ValueKey('settings-base-chat')),
+      'https://api.deepseek.com/v3',
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const ValueKey('settings-save')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('存到哪了'), findsOneWidget);
+    expect(find.textContaining('不需要任何权限'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // 关掉详情，页面还在，按钮还是「存不进」
+    expect(find.text('存不进'), findsOneWidget);
   });
 }

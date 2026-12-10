@@ -558,13 +558,21 @@ class Settings {
 
   static const _k = 'moss.settings.v3';
 
+  /// 测试用的缝：把 prefs 这一层换成会抛的实现，好验证"通道断了也照样能用"。
+  /// 生产代码里永远是 null。
+  @visibleForTesting
+  static Future<SharedPreferences> Function()? prefsLoader;
+
+  static Future<SharedPreferences> _prefs() =>
+      (prefsLoader ?? SharedPreferences.getInstance)();
+
   static Future<Settings> load() async {
     // 先看文件（我们自己写的，最靠得住）；没有就退回 prefs 这份老存档，
     // 读到之后顺手搬进文件，以后不必再经过那条会断的通道。
     String? raw = await readSettingsJson();
     if (raw == null) {
       try {
-        final sp = await SharedPreferences.getInstance();
+        final sp = await _prefs();
         final String? legacy = sp.getString(_k);
         if (legacy != null && legacy.trim().isNotEmpty) {
           raw = legacy;
@@ -696,8 +704,11 @@ class Settings {
     return this;
   }
 
-  Future<void> save() async {
-    // 先落文件：这条不依赖平台通道，privacyLocalOnly 也照旧（App 私有目录）。
+  /// 存配置。**不会因为存储问题抛异常**——写不进去的事交给返回的
+  /// [SettingsWriteResult] 去说明，界面必须照样能用（主人 12-10 的原话：
+  /// "即便无法保存到文件系统也应该可以像之前那样能用才行"）。
+  Future<SettingsWriteResult> save() async {
+    // 先落文件：这条不依赖任何插件，privacyLocalOnly 也照旧（App 私有目录）。
     final String json = jsonEncode({
         'baseUrl': baseUrl,
         'apiKey': apiKey,
@@ -753,31 +764,33 @@ class Settings {
         'skin': skin,
         'glazeAvatar': glazeAvatar,
     });
-    final bool filed = await writeSettingsJson(json);
-    bool stored = filed;
+    final SettingsWriteResult filed = await writeSettingsJson(json);
+    String prefsDetail = '';
+    bool prefsOk = false;
     try {
-      final sp = await SharedPreferences.getInstance();
+      final sp = await _prefs();
       await sp.setString(_k, json);
-      stored = true;
+      prefsOk = true;
     } catch (e) {
       // 通道断了不算失败：文件已经是准的。留着这条日志，出了问题好查。
-      debugPrint('[moss] settings save: prefs mirror failed (file=$filed): $e');
+      prefsDetail = '$e';
+      debugPrint('[moss] settings save: prefs mirror failed '
+          '(file=${filed.store.name}): $e');
     }
-    if (!stored) throw SettingsSaveError('设置既没写进文件也没写进 prefs');
+    if (filed.store == SettingsStore.data) return filed;
+    // 文件只落到缓存、或者干脆没落下去时，prefs 这条老路能救一次算一次
+    // （安卓的 prefs 是持久数据，等同 data 层）。
+    if (prefsOk) return SettingsWriteResult(SettingsStore.data, filed.detail);
+    if (filed.store == SettingsStore.cache) return filed;
+    return SettingsWriteResult(
+      SettingsStore.none,
+      '文件：${filed.detail.isEmpty ? "写不进" : filed.detail}'
+      '${prefsDetail.isEmpty ? "" : "；系统存储：$prefsDetail"}',
+    );
   }
 }
 
 /// 保存失败时给主人看的那句话——不要把 Pigeon 的类名甩到他脸上。
-class SettingsSaveError implements Exception {
-  SettingsSaveError(this.detail);
-
-  final String detail;
-
-  @override
-  String toString() => '存不进这台设备：$detail';
-}
-
-/// 把各种存储异常翻成人话。认不出的原样返回，别假装懂。
 String describeSaveError(Object error) {
   final String raw = '$error';
   if (raw.contains('channel-error') ||
@@ -1754,11 +1767,12 @@ String _workFailReason = '';
         ),
       ),
     );
-    // 不管从哪条路退回来（appbar、系统手势、页面里的"保存"），
-    // 都以盘上的设置为准。以前只在 route pop 带回 Settings 时才更新内存，
-    // 别的返回方式下聊天页还拿着改之前的旧配置——填了新地址仍请求旧地址。
-    if (s != null) await s.save();
-    final Settings latest = await Settings.load();
+    // 退出设置页时：页面带回的那份是最新的（字段里刚读出来的），
+    // 先尽力存一次；**存不进去也照用**——0.74 就是在这抛了异常，
+    // 主人改完的地址既没落盘、内存也没换，等于白改。
+    // 只有系统返回手势（没带结果）才回盘上读，那样才不会拿到改之前的旧配置。
+    if (s != null) unawaited(s.save());
+    final Settings latest = s ?? await Settings.load();
     // 设置页可能刚测完能力，缓存里的旧结论立刻作废。
     _probeCache.invalidate();
     if (!mounted) return;
@@ -6549,6 +6563,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 保存失败要说出来，不能悄悄吞掉（这本就是主人报的毛病）。
   String? _saveError;
+
+  /// 这一次写盘落到了哪一层（默认当作坏的，等真存住再说）。
+  SettingsStore _store = SettingsStore.none;
+
+  /// 每一层失败的原因，设置页「详情」里原样给主人（也方便他拷给我）。
+  String _saveDetail = '';
   /// 有没有还没落盘的改动。它决定保存按钮显示「保存」还是「已保存」。
   bool _dirty = false;
 
@@ -6750,18 +6770,69 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 不用记着点保存，离开就等于保存。
   Future<void> _persist() async {
     final int at = _revision;
+    SettingsWriteResult r;
     try {
-      await _collect().save();
-      if (mounted) {
-        setState(() {
-          _saveError = null;
-          if (_revision == at) _dirty = false;
-        });
-      }
+      r = await _collect().save();
     } catch (e) {
-      debugPrint('[moss] settings save failed: $e');
-      if (mounted) setState(() => _saveError = describeSaveError(e));
+      // save() 自己不该抛，走到这儿说明是意料外的错，也得兜住。
+      debugPrint('[moss] settings save threw: $e');
+      r = SettingsWriteResult(SettingsStore.none, describeSaveError(e));
     }
+    if (!mounted) return;
+    setState(() {
+      _store = r.store;
+      _saveDetail = r.detail;
+      // 只有真正落进私有目录才算"存住了"；缓存目录清一下就没了，
+      // 这点必须在按钮和提示里说清楚，不能让主人以为万无一失。
+      _saveError = r.store == SettingsStore.none ? _volatileLine() : null;
+      if (_revision == at) _dirty = false;
+    });
+  }
+
+  /// 一点都没存进去时，按钮旁边/详情里那句话——顺带告诉他还能怎么办。
+  String _volatileLine() =>
+      '没写进这台设备的存储。这次的配置已经当场生效，但关掉 App 会回到上一次存住的那份。';
+
+  /// 「详情」：去哪看权限、这次每层为什么没成。给主人一个能直接拷走的文本。
+  Future<void> _showSaveDetail() async {
+    final String where = switch (_store) {
+      SettingsStore.data => 'App 私有目录（重启、更新都在）',
+      SettingsStore.cache => '缓存目录（系统清缓存会没）',
+      SettingsStore.none => '哪儿都没写进去（只在这次运行里有效）',
+    };
+    final String text = '''
+现在存在哪：$where
+$_saveDetail
+
+这不是「存储权限」的问题：App 写的是自己的私有目录，安卓不需要任何权限，
+也不会有授权弹窗。真写不进去，可以试这两步：
+1) 系统设置 → 应用 → Moss → 权限：看「存储 / 文件和媒体」是不是被禁了；
+2) 系统设置 → 应用 → Moss → 存储：清一下缓存，再回来点一次保存。
+两次都不行就把上面这段发我，我按它定位。'''
+        .trim();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('存到哪了'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(child: SelectableText(text)),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
+              Navigator.pop(ctx);
+            },
+            child: const Text('复制'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 「保存」按钮：立刻写盘，并回一句话——主人要的是确定的反馈，
@@ -6769,13 +6840,20 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _saveNow() async {
     _autosave?.cancel();
     await _persist();
-    if (!mounted || _saveError == null) return;
-    // 成功了不用弹窗——按钮自己会从「保存」变成「已保存」。
-    // 只有失败必须打断一下，这种事不能静默。
+    if (!mounted || _store == SettingsStore.data) return;
+    // 存住了不用弹窗——按钮自己会从「保存」变成「已保存」。
+    // 存得勉强（缓存）或者没存住必须打断一下，这种事不能静默。
+    final bool none = _store == SettingsStore.none;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('保存失败：$_saveError'),
-        duration: const Duration(seconds: 3),
+        content: Text(none
+            ? '没存进存储，但这次的配置已经生效'
+            : '存了，不过只写进了缓存目录'),
+        duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: '详情',
+          onPressed: () => unawaited(_showSaveDetail()),
+        ),
       ),
     );
   }
@@ -7871,28 +7949,43 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
         title: Text(_pageTitle),
         actions: [
-          // 一枚按钮兼两个状态：亮着写「保存」= 还有改动没落盘；
-          // 存完就地变暗、换勾、写「已保存」。颜色自己会说话，不用两套文案。
+          // 一枚按钮兼三态：亮着写「保存」= 还有改动没落盘；存完变暗、
+          // 换勾、写「已保存」；只落进缓存写「临时保存」；一点没存住写
+          // 「存不进」并变成红的，点它看详情（主人要的是确定的反馈）。
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: TextButton.icon(
               key: const ValueKey('settings-save'),
-              onPressed: () => unawaited(_saveNow()),
+              onPressed: () => unawaited(
+                _saveError != null ? _showSaveDetail() : _saveNow(),
+              ),
               icon: Icon(
                 _saveError != null
                     ? Icons.error_outline
-                    : (_dirty ? Icons.save_outlined : Icons.check_rounded),
+                    : (_dirty
+                        ? Icons.save_outlined
+                        : (_store == SettingsStore.cache
+                            ? Icons.cloud_off_outlined
+                            : Icons.check_rounded)),
                 size: 16,
               ),
               label: Text(
                 _saveError != null
-                    ? '保存失败'
-                    : (_dirty ? '保存' : '已保存'),
+                    ? '存不进'
+                    : (_dirty
+                        ? '保存'
+                        : (_store == SettingsStore.cache
+                            ? '临时保存'
+                            : '已保存')),
               ),
               style: TextButton.styleFrom(
                 foregroundColor: _saveError != null
                     ? AppPalette.danger
-                    : (_dirty ? AppPalette.primary : AppPalette.text3),
+                    : (_dirty
+                        ? AppPalette.primary
+                        : (_store == SettingsStore.cache
+                            ? AppPalette.accent
+                            : AppPalette.text3)),
               ),
             ),
           ),
