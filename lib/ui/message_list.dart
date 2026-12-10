@@ -37,6 +37,7 @@ class MessageList extends StatelessWidget {
     this.topInset = 0,
     this.avatarBase64,
     this.userAvatarBase64,
+    this.glaze = false,
     this.selectionMode = false,
     this.selected = const <int>{},
     this.onToggleSelected,
@@ -54,6 +55,7 @@ class MessageList extends StatelessWidget {
   final ScrollController? controller;
   final String? avatarBase64;
   final String? userAvatarBase64;
+  final bool glaze;
 
   /// 顶栏盖在内容上（`extendBodyBehindAppBar`），列表得让出顶栏的高度，
   /// 否则第一条消息的头像会正好压在他的头像/标题底下，看着像叠在一起。
@@ -134,6 +136,7 @@ class MessageList extends StatelessWidget {
           trailing: showCaret ? const StreamingCaret() : null,
           avatarBase64: avatarBase64,
           userAvatarBase64: userAvatarBase64,
+          glaze: glaze,
         );
         if (isLast) {
           bubble = TweenAnimationBuilder<double>(

@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 597 个用例，约 35 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 606 个用例，约 40 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -112,6 +112,26 @@ docs/memory-design.md  记忆系统的设计文档
 - `focusComfy` / `focusToolbox` 进来时要落到 `tools` 页（`initState` 里设 `_page`）。
 - 新增一页要动四处：`_pageTitles`、`_homeRows()` 里一行 `_NavRow`、
   `if (_page == 'xxx') ...[ ]` 分支、以及 `test/settings_nav_test.dart`。
+
+### 设置保存（v0.70.0 起有两条路）
+
+- 自动保存仍在（换页、回目录、700ms 防抖都会写盘），但**不能只靠它**：
+  主人报过"填完配置，聊天还在用旧地址"。
+- 右上角「保存」按钮（`settings-save`）立刻写盘并弹一句回执；写失败会变成红字
+  「保存失败」，不再静默吞掉。
+- 从设置页返回后，聊天页**一律 `Settings.load()` 重新读盘**，不再只信 pop 带回来的
+  那个对象——AppBar 返回、系统返回手势、页面内保存是三条不同的路。
+- 网络错误一律过 `lib/companion/net_error.dart` 的 `friendlyNetError()`：
+  域名解析 / 拒连 / 超时 / 证书各有说法，认不出的才原样显示 `$e`。
+
+### 外观：琉璃莲花（v0.70.0）
+
+- `Settings.glazeAvatar`（设置 → 自己 → 琉璃莲花）。开着时默认 SVG 莲外面罩一层
+  缓慢转动的 `SweepGradient`（`AvatarMark(glaze: true)`），自己上传头像时不生效。
+- 它一直在动，所以**测试里不能用 `pumpAndSettle`**，要用 `pump(Duration)`。
+- 顶栏 `ChatAppBar(showIdentity: false)`：手机上去掉小头像和「Moss」标题，
+  只留状态行——空状态中央那朵大莲已经够显眼了。
+- 场景背景整张缩到 97%（`Transform.scale`），四周留一线底色，不会再顶到边。
 
 ### Key 记忆（v0.63.0）
 

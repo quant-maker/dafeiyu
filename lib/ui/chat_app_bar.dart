@@ -16,6 +16,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   const ChatAppBar({
     super.key,
     required this.title,
+    this.showIdentity = true,
     required this.status,
     required this.mood,
     this.avatarBase64,
@@ -35,6 +36,12 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String status;
   final SceneMood mood;
   final String? avatarBase64;
+
+  /// 是否显示左上角的头像和名字。
+  ///
+  /// 手机上的聊天页传 false：空状态的大莲已经在画面中央，
+  /// 顶栏再放一颗头像、再写一遍名字，两处挨着很挤。
+  final bool showIdentity;
   final VoidCallback onFootprints;
   final VoidCallback onComfy;
 
@@ -84,8 +91,16 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         child: Row(
           children: <Widget>[
             SizedBox(width: compact ? AppSpacing.m : AppSpacing.l),
-            AvatarMark(size: compact ? 30 : 34, glow: true, imageBase64: avatarBase64),
-            const SizedBox(width: 10),
+            // 空状态那颗大莲已经在画面中间了，顶栏再来一颗会和它叠在一起。
+            // 需要的话（比如以后做平板布局）仍可以把它打开。
+            if (showIdentity) ...<Widget>[
+              AvatarMark(
+                size: compact ? 30 : 34,
+                glow: true,
+                imageBase64: avatarBase64,
+              ),
+              const SizedBox(width: 10),
+            ],
             Expanded(
               child: Row(
                 children: <Widget>[
@@ -94,14 +109,15 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.title.copyWith(
-                            color: AppPalette.text1,
+                        if (showIdentity)
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.title.copyWith(
+                              color: AppPalette.text1,
+                            ),
                           ),
-                        ),
                         Text(
                           status,
                           maxLines: 1,

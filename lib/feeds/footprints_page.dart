@@ -12,11 +12,15 @@ class FootprintsPage extends StatefulWidget {
   final Future<Footprint?> Function() onDistill;
   final String? avatarBase64;
 
+  /// 琉璃七彩莲花（跟着设置走）。
+  final bool glaze;
+
   const FootprintsPage({
     super.key,
     required this.items,
     required this.onDistill,
     this.avatarBase64,
+    this.glaze = false,
   });
 
   @override
@@ -93,6 +97,7 @@ class _FootprintsPageState extends State<FootprintsPage> {
                       AvatarMark(
                         size: 72,
                         imageBase64: widget.avatarBase64,
+                        glaze: widget.glaze,
                       ),
                       const SizedBox(height: AppSpacing.l),
                       Text(
@@ -154,7 +159,11 @@ class _FootprintsPageState extends State<FootprintsPage> {
         children: [
           Row(
             children: [
-              AvatarMark(size: 28, imageBase64: widget.avatarBase64),
+              AvatarMark(
+                size: 28,
+                imageBase64: widget.avatarBase64,
+                glaze: widget.glaze,
+              ),
               const SizedBox(width: AppSpacing.m),
               Expanded(
                 child: Text(

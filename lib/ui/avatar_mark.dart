@@ -18,6 +18,7 @@ class AvatarMark extends StatelessWidget {
     this.ring = true,
     this.glow = false,
     this.imageBase64,
+    this.glaze = false,
   });
 
   /// Edge length of the square mark in logical pixels.
@@ -32,9 +33,16 @@ class AvatarMark extends StatelessWidget {
   /// Optional base64-encoded user image (no `data:` prefix).
   final String? imageBase64;
 
+  /// 琉璃：默认的绿莲换成一层会缓慢流动的七彩。自己传了头像就不生效——
+  /// 那是主人的脸，不该被上色。
+  final bool glaze;
+
   @override
   Widget build(BuildContext context) {
-    final Widget content = _AvatarImage(base64: imageBase64, size: size);
+    final bool hasOwnImage = imageBase64 != null && imageBase64!.isNotEmpty;
+    final Widget content = (glaze && !hasOwnImage)
+        ? _GlazeLotus(size: size)
+        : _AvatarImage(base64: imageBase64, size: size);
 
     final Widget framed = Container(
       width: size,
@@ -70,6 +78,85 @@ class AvatarMark extends StatelessWidget {
       image: true,
       label: 'Moss',
       child: ExcludeSemantics(child: sized),
+    );
+  }
+}
+
+/// 琉璃莲花：底子还是那张矢量莲，外面罩一层缓慢转动的七彩渐变。
+///
+/// 不用新素材——`srcATop` 只换颜色、保留莲花本来的形状和透明度，
+/// 所以它还是"苔藓的那朵莲"，只是材质变成了会反光的琉璃。
+class _GlazeLotus extends StatefulWidget {
+  const _GlazeLotus({required this.size});
+
+  final double size;
+
+  @override
+  State<_GlazeLotus> createState() => _GlazeLotusState();
+}
+
+class _GlazeLotusState extends State<_GlazeLotus>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin;
+
+  @override
+  void initState() {
+    super.initState();
+    _spin = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 18),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _spin,
+      builder: (BuildContext context, Widget? child) {
+        return Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            ShaderMask(
+              blendMode: BlendMode.srcATop,
+              shaderCallback: (Rect rect) => SweepGradient(
+                transform: GradientRotation(_spin.value * 2 * 3.141592653589793),
+                colors: const <Color>[
+                  Color(0xFF8FE3C9),
+                  Color(0xFF9AD4FF),
+                  Color(0xFFCDA9FF),
+                  Color(0xFFFFB6D2),
+                  Color(0xFFFFE6A6),
+                  Color(0xFF8FE3C9),
+                ],
+              ).createShader(rect),
+              child: child,
+            ),
+            // 一层极淡的高光，给"琉璃"一点厚度感。
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    center: const Alignment(-.35, -.45),
+                    radius: .85,
+                    colors: <Color>[
+                      Colors.white.withValues(alpha: .22),
+                      Colors.white.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+      child: _defaultSvg(widget.size),
     );
   }
 }

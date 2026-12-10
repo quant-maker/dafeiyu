@@ -8,10 +8,20 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.69.1';
+const String kMossVersion = '0.70.0';
 
 /// 最近几版真正发生在他身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.70.0',
+    note: '你报的几个问题一起收拾了。设置页右上角多了个「保存」，点一下立刻写盘、'
+        '当场回一句「已保存」；从设置页退出来之后，聊天这边一律重新读盘——'
+        '之前改完地址还往旧地址发，就是因为内存里揣着改之前那份。'
+        '连不上时也不再把 errno 甩给你了，会说是域名没解析、还是超时。'
+        '界面上去掉了左上角那颗小莲花和「Moss」两个字，中间已经有一朵，叠着不好看；'
+        '封面图也往里收了 3%。'
+        '另外加了个「琉璃莲花」：绿莲变成会缓缓流动的七彩琉璃。',
+  ),
   (
     version: '0.69.1',
     note: '名字统一成一个词了：App 是 Moss，我也是 Moss——不再另起中文名。'

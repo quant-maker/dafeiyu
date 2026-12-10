@@ -24,6 +24,7 @@ class MessageBubble extends StatelessWidget {
     this.avatarBase64,
     this.userAvatarBase64,
     this.mark,
+    this.glaze = false,
   });
 
   final String content;
@@ -36,6 +37,9 @@ class MessageBubble extends StatelessWidget {
   final double maxWidth;
   final String? avatarBase64;
   final String? userAvatarBase64;
+
+  /// 琉璃七彩莲花（只影响默认头像）。
+  final bool glaze;
 
   /// 多选时占用头像位：把头像换成勾选圈，正好是原来那么大一块，
   /// 不会压在气泡或文字上（之前浮在头像上，看不清）。
@@ -145,7 +149,13 @@ class MessageBubble extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        mark ?? AvatarMark(size: 26, ring: false, imageBase64: avatarBase64),
+        mark ??
+            AvatarMark(
+              size: 26,
+              ring: false,
+              imageBase64: avatarBase64,
+              glaze: glaze,
+            ),
         const SizedBox(width: 8),
         Flexible(
           child: Column(

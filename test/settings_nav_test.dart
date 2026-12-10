@@ -122,4 +122,40 @@ void main() {
     final saved = jsonDecode(raw!) as Map<String, dynamic>;
     expect(saved['memoryEnabled'], isFalse, reason: '刚才关掉的开关要落盘');
   });
+
+  testWidgets('「保存」按钮立刻落盘，并回一句话', (WidgetTester tester) async {
+    // 主人报过"自动保存好像没生效"：这时需要一个点了就有反馈的按钮。
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await pumpSettings(tester);
+
+    await tester.tap(find.byKey(const ValueKey('settings-save')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('已保存，回到聊天就生效'), findsOneWidget);
+
+    final sp = await SharedPreferences.getInstance();
+    expect(sp.getString('moss.settings.v3'), isNotNull);
+  });
+
+  testWidgets('琉璃莲花的开关会写进设置', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await pumpSettings(tester);
+
+    await tester.tap(find.byKey(const ValueKey('settings-open-self')));
+    await tester.pumpAndSettle();
+
+    final switchTile = find.byKey(const ValueKey('settings-glaze'));
+    expect(switchTile, findsOneWidget);
+    await tester.tap(find.descendant(of: switchTile, matching: find.byType(Switch)));
+    // 琉璃是全应用唯一一直在动的装饰，pumpAndSettle 会等不到头。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final sp = await SharedPreferences.getInstance();
+    final raw = sp.getString('moss.settings.v3');
+    expect(raw, isNotNull);
+    final saved = jsonDecode(raw!) as Map<String, dynamic>;
+    expect(saved['glazeAvatar'], isTrue);
+  });
 }

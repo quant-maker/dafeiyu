@@ -47,6 +47,7 @@ import 'companion/transcript.dart';
 import 'companion/turn_status.dart';
 import 'companion/changelog.dart';
 import 'companion/keyless_search.dart';
+import 'companion/net_error.dart';
 import 'companion/memory_index.dart';
 import 'companion/writing.dart';
 import 'companion/fetch_fallback.dart';
@@ -444,6 +445,9 @@ class Settings {
   double ttsSpeed;
   int proactiveIdleMinutes;
 
+  /// 默认莲花换成会流动的琉璃七彩（用自己的头像时不生效）。
+  bool glazeAvatar;
+
   Settings({
     required this.baseUrl,
     required this.apiKey,
@@ -495,6 +499,7 @@ class Settings {
     this.ttsSid = 47,
     this.ttsSpeed = 1.0,
     this.proactiveIdleMinutes = 8,
+    this.glazeAvatar = false,
   }) : endpoints = endpoints ?? EndpointMemory();
 
   static const _k = 'moss.settings.v3';
@@ -598,6 +603,7 @@ class Settings {
       ttsSid: (j['ttsSid'] as num?)?.toInt() ?? 47,
       ttsSpeed: (j['ttsSpeed'] as num?)?.toDouble() ?? 1.0,
       proactiveIdleMinutes: (j['proactiveIdleMinutes'] as num?)?.toInt() ?? 8,
+      glazeAvatar: j['glazeAvatar'] == true,
     );
   }
 
@@ -675,6 +681,7 @@ class Settings {
         'ttsSid': ttsSid,
         'ttsSpeed': ttsSpeed,
         'proactiveIdleMinutes': proactiveIdleMinutes,
+        'glazeAvatar': glazeAvatar,
       }),
     );
   }
@@ -1635,16 +1642,17 @@ String _workFailReason = '';
         ),
       ),
     );
-    if (s != null) {
-      await s.save();
-      // 设置页可能刚测完能力，缓存里的旧结论立刻作废。
-      _probeCache.invalidate();
-      setState(() => _settings = s);
-      // Re-arm the single-shot presence check so toggling "主动开口" on takes
-      // effect immediately instead of waiting for the next outgoing message.
-      _armPresence();
-      unawaited(_checkComfyState());
-    }
+    // 不管从哪条路退回来（appbar、系统手势、页面里的"保存"），
+    // 都以盘上的设置为准。以前只在 route pop 带回 Settings 时才更新内存，
+    // 别的返回方式下聊天页还拿着改之前的旧配置——填了新地址仍请求旧地址。
+    if (s != null) await s.save();
+    final Settings latest = await Settings.load();
+    // 设置页可能刚测完能力，缓存里的旧结论立刻作废。
+    _probeCache.invalidate();
+    if (!mounted) return;
+    setState(() => _settings = latest);
+    _armPresence();
+    unawaited(_checkComfyState());
   }
 
   // ---------------- voice ----------------
@@ -3146,7 +3154,11 @@ String _workFailReason = '';
         }
       }
     } catch (e) {
-      if (mounted && !_cancelRequested) setState(() => _error = '$e');
+      // 网络层的错先翻成人话；翻不出来再原样露出去。
+      if (mounted && !_cancelRequested) {
+        setState(() => _error =
+            friendlyNetError(e, baseUrl: _settings?.baseUrl ?? '') ?? '$e');
+      }
     } finally {
       _client?.close();
       _client = null;
@@ -5906,6 +5918,7 @@ String _workFailReason = '';
       builder: (_) => FootprintsPage(
         items: _footprints,
         avatarBase64: _settings?.avatar,
+        glaze: _settings?.glazeAvatar ?? false,
         onDistill: () async {
           final s = _settings;
           if (s == null) return null;
@@ -6030,6 +6043,7 @@ String _workFailReason = '';
               )
             : ChatAppBar(
           title: 'Moss',
+          showIdentity: false,
           status: _statusLine(),
           mood: _mood,
           avatarBase64: _settings?.avatar,
@@ -6180,6 +6194,7 @@ String _workFailReason = '';
       onSample: _send,
       buildTag: kBuildTag,
       avatarBase64: _settings?.avatar,
+      glaze: _settings?.glazeAvatar ?? false,
     );
   }
 
@@ -6194,6 +6209,7 @@ String _workFailReason = '';
       controller: _scroll,
       avatarBase64: _settings?.avatar,
       userAvatarBase64: _settings?.userAvatar,
+      glaze: _settings?.glazeAvatar ?? false,
       selectionMode: _selecting,
       selected: _selected,
       onToggleSelected: _toggleSelected,
@@ -6414,6 +6430,11 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _provider;
   late EndpointMemory _endpoints;
   Timer? _autosave;
+
+  /// 保存失败要说出来，不能悄悄吞掉（这本就是主人报的毛病）。
+  String? _saveError;
+  bool _savedOnce = false;
+  late bool _glazeAvatar;
   late final TextEditingController _asr;
   late final TextEditingController _asrBase;
   late final TextEditingController _asrKey;
@@ -6607,9 +6628,32 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _persist() async {
     try {
       await _collect().save();
+      if (mounted) {
+        setState(() {
+          _saveError = null;
+          _savedOnce = true;
+        });
+      }
     } catch (e) {
-      debugPrint('[moss] settings autosave failed: $e');
+      debugPrint('[moss] settings save failed: $e');
+      if (mounted) setState(() => _saveError = '$e');
     }
+  }
+
+  /// 「保存」按钮：立刻写盘，并回一句话——主人要的是确定的反馈，
+  /// 而不是"自动保存应该存了吧"。
+  Future<void> _saveNow() async {
+    _autosave?.cancel();
+    await _persist();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_saveError == null
+            ? '已保存，回到聊天就生效'
+            : '保存失败：$_saveError'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   void _openPage(String id) {
@@ -6760,6 +6804,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _base = TextEditingController(text: widget.initial.baseUrl);
     _key = TextEditingController(text: widget.initial.apiKey);
     _model = TextEditingController(text: widget.initial.model);
+    _glazeAvatar = widget.initial.glazeAvatar;
     _persona = TextEditingController(text: widget.initial.persona);
     _memoryEnabled = widget.initial.memoryEnabled;
     _privacyLocalOnly = widget.initial.privacyLocalOnly;
@@ -7309,6 +7354,7 @@ class _SettingsPageState extends State<SettingsPage> {
       toolboxAutoApprove: _toolboxAutoApprove,
       searchKey: _searchKey.text.trim(),
       searchProvider: _searchProvider,
+      glazeAvatar: _glazeAvatar,
     );
   }
 
@@ -7697,14 +7743,30 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
         title: Text(_pageTitle),
         actions: [
+          TextButton(
+            key: const ValueKey('settings-save'),
+            onPressed: () => unawaited(_saveNow()),
+            child: const Text('保存'),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const Icon(Icons.cloud_done_outlined, size: 15, color: AppPalette.text3),
+                Icon(
+                  _saveError != null ? Icons.error_outline : Icons.cloud_done_outlined,
+                  size: 15,
+                  color: _saveError != null ? AppPalette.danger : AppPalette.text3,
+                ),
                 const SizedBox(width: 6),
-                Text('自动保存', style: AppType.caption.copyWith(color: AppPalette.text3)),
+                Text(
+                  _saveError != null
+                      ? '保存失败'
+                      : (_savedOnce ? '已保存' : '自动保存'),
+                  style: AppType.caption.copyWith(
+                    color: _saveError != null ? AppPalette.danger : AppPalette.text3,
+                  ),
+                ),
               ],
             ),
           ),
@@ -7896,6 +7958,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       title: 'Moss',
                       subtitle: '聊天和足迹里都会用它。',
                       imageBase64: _avatar,
+                      glaze: _glazeAvatar,
                       error: _avatarError,
                       onPick: _pickAvatar,
                       onReset: _avatar == null ? null : _resetAvatar,
@@ -7918,6 +7981,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 6),
+              SwitchListTile(
+                key: const ValueKey('settings-glaze'),
+                contentPadding: EdgeInsets.zero,
+                value: _glazeAvatar,
+                onChanged: (v) {
+                  setState(() => _glazeAvatar = v);
+                  unawaited(_persist());
+                },
+                title: const Text('琉璃莲花'),
+                subtitle: const Text(
+                    '默认的绿莲换成一朵缓缓流动的七彩琉璃；用自己的头像时不生效。'),
               ),
             ],
           ),
@@ -9328,6 +9404,7 @@ class _AvatarSettingsBlock extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.imageBase64,
+    this.glaze = false,
     required this.error,
     required this.onPick,
     required this.onReset,
@@ -9339,6 +9416,7 @@ class _AvatarSettingsBlock extends StatelessWidget {
   final String title;
   final String subtitle;
   final String? imageBase64;
+  final bool glaze;
   final String? error;
   final VoidCallback onPick;
   final VoidCallback? onReset;
@@ -9363,7 +9441,7 @@ class _AvatarSettingsBlock extends StatelessWidget {
               color: AppPalette.text3,
             ),
           )
-        : AvatarMark(size: 56, imageBase64: imageBase64);
+        : AvatarMark(size: 56, imageBase64: imageBase64, glaze: glaze);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[

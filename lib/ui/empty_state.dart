@@ -16,6 +16,7 @@ class EmptyState extends StatelessWidget {
     required this.onSample,
     this.buildTag,
     this.avatarBase64,
+    this.glaze = false,
   });
 
   /// Sample prompts rendered as tappable pills.
@@ -28,6 +29,9 @@ class EmptyState extends StatelessWidget {
   final String? buildTag;
 
   final String? avatarBase64;
+
+  /// 琉璃七彩莲花（设置里开着才用）。
+  final bool glaze;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +46,7 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            AvatarMark(size: 96, glow: true, imageBase64: avatarBase64),
+            AvatarMark(size: 96, glow: true, imageBase64: avatarBase64, glaze: glaze),
             const SizedBox(height: 20),
             Text(
               '今天想聊点什么？',

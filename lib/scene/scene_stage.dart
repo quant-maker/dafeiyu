@@ -189,6 +189,11 @@ class _SceneStageState extends State<SceneStage> with TickerProviderStateMixin {
   }
 
   Widget _background() {
+    // 主人说封面顶到边了：整张背景缩 3%，四周留一线底色的呼吸。
+    return Transform.scale(scale: .97, child: _backgroundContent());
+  }
+
+  Widget _backgroundContent() {
     if (_available['room'] == true) return _video('room');
     final bytes = widget.imageBytes;
     if (bytes != null) {
