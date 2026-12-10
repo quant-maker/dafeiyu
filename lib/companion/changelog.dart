@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.70.0';
+const String kMossVersion = '0.70.1';
 
 /// 最近几版真正发生在他身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.70.1',
+    note: '琉璃莲花的第一版翻车了：那朵莲的底子自带一个深色圆盘，'
+        '第一版直接把整盘刷成渐变，出来是一张彩色饼，花瓣全没了。'
+        '改成只换色相、保留原来的明暗，现在是一朵会转的七彩莲，底还是深的。',
+  ),
   (
     version: '0.70.0',
     note: '你报的几个问题一起收拾了。设置页右上角多了个「保存」，点一下立刻写盘、'

@@ -122,8 +122,11 @@ class _GlazeLotusState extends State<_GlazeLotus>
         return Stack(
           fit: StackFit.expand,
           children: <Widget>[
+            // 不能上 srcATop：这朵莲的 SVG 自带一个深色圆底，srcATop 会把
+            // 整块圆都刷成渐变（试过，出来是一张纯色饼）。用 hue 只换色相、
+            // 保留原来的明暗和饱和度——花瓣才会上色，深底仍是深底。
             ShaderMask(
-              blendMode: BlendMode.srcATop,
+              blendMode: BlendMode.hue,
               shaderCallback: (Rect rect) => SweepGradient(
                 transform: GradientRotation(_spin.value * 2 * 3.141592653589793),
                 colors: const <Color>[
@@ -146,7 +149,7 @@ class _GlazeLotusState extends State<_GlazeLotus>
                     center: const Alignment(-.35, -.45),
                     radius: .85,
                     colors: <Color>[
-                      Colors.white.withValues(alpha: .22),
+                      Colors.white.withValues(alpha: .14),
                       Colors.white.withValues(alpha: 0),
                     ],
                   ),
