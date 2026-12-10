@@ -21,6 +21,7 @@ import 'companion/temp_file.dart';
 import 'companion/translate.dart';
 import 'companion/work_claim.dart';
 import 'settings/endpoint_memory.dart';
+import 'settings/settings_file.dart';
 import 'companion/chat_queue.dart';
 import 'companion/design_kit.dart';
 import 'companion/figure_prompt.dart';
@@ -558,9 +559,23 @@ class Settings {
   static const _k = 'moss.settings.v3';
 
   static Future<Settings> load() async {
-    final sp = await SharedPreferences.getInstance();
-    final raw = sp.getString(_k);
+    // 先看文件（我们自己写的，最靠得住）；没有就退回 prefs 这份老存档，
+    // 读到之后顺手搬进文件，以后不必再经过那条会断的通道。
+    String? raw = await readSettingsJson();
     if (raw == null) {
+      try {
+        final sp = await SharedPreferences.getInstance();
+        final String? legacy = sp.getString(_k);
+        if (legacy != null && legacy.trim().isNotEmpty) {
+          raw = legacy;
+          unawaited(writeSettingsJson(legacy));
+        }
+      } catch (e) {
+        // 通道断了也别把 App 弄崩：拿默认值起来，主人在设置页改完会写进文件。
+        debugPrint('[moss] settings load: prefs channel failed: $e');
+      }
+    }
+    if (raw == null || raw.trim().isEmpty) {
       final preset = providerById('deepseek');
       return Settings(
         baseUrl: preset.baseUrl,
@@ -682,10 +697,8 @@ class Settings {
   }
 
   Future<void> save() async {
-    final sp = await SharedPreferences.getInstance();
-    await sp.setString(
-      _k,
-      jsonEncode({
+    // 先落文件：这条不依赖平台通道，privacyLocalOnly 也照旧（App 私有目录）。
+    final String json = jsonEncode({
         'baseUrl': baseUrl,
         'apiKey': apiKey,
         'model': model,
@@ -739,9 +752,43 @@ class Settings {
         'proactiveIdleMinutes': proactiveIdleMinutes,
         'skin': skin,
         'glazeAvatar': glazeAvatar,
-      }),
-    );
+    });
+    final bool filed = await writeSettingsJson(json);
+    bool stored = filed;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(_k, json);
+      stored = true;
+    } catch (e) {
+      // 通道断了不算失败：文件已经是准的。留着这条日志，出了问题好查。
+      debugPrint('[moss] settings save: prefs mirror failed (file=$filed): $e');
+    }
+    if (!stored) throw SettingsSaveError('设置既没写进文件也没写进 prefs');
   }
+}
+
+/// 保存失败时给主人看的那句话——不要把 Pigeon 的类名甩到他脸上。
+class SettingsSaveError implements Exception {
+  SettingsSaveError(this.detail);
+
+  final String detail;
+
+  @override
+  String toString() => '存不进这台设备：$detail';
+}
+
+/// 把各种存储异常翻成人话。认不出的原样返回，别假装懂。
+String describeSaveError(Object error) {
+  final String raw = '$error';
+  if (raw.contains('channel-error') ||
+      raw.contains('Unable to establish connection on channel')) {
+    return '手机系统的存储服务没连上（多见于刚更新完、或刚从后台切回来）。'
+        '退出 App 重新打开就好；这次的配置我先存进 App 自己的文件了，不会丢。';
+  }
+  if (raw.contains('MissingPluginException')) {
+    return '这台设备的存储插件没到位，重启一下 App 再试。';
+  }
+  return raw;
 }
 
 /// 发图确认的三种选择。
@@ -6713,7 +6760,7 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     } catch (e) {
       debugPrint('[moss] settings save failed: $e');
-      if (mounted) setState(() => _saveError = '$e');
+      if (mounted) setState(() => _saveError = describeSaveError(e));
     }
   }
 

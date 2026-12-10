@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 606 个用例，约 40 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 611 个用例，约 70 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -135,6 +135,24 @@ docs/memory-design.md  记忆系统的设计文档
   型号、Key 长度、域名不再上屏（主人明确说没意义）。
 - 设置页只有一枚保存按钮（`settings-save`）：`_dirty` 时是主色 + 「保存」，
   存完变灰 + 勾 + 「已保存」，失败是红色 + 「保存失败」。
+
+### 设置存哪（v0.74.0 起以文件为准）
+
+- `Settings` 现在**先写文件**：`<App 私有目录>/moss/settings.json`
+  （`lib/settings/settings_file*.dart`，条件导入；web 上没有文件，仍旧走 prefs）。
+  先写 `.tmp` 再 rename，写一半被杀不会留半截 JSON。
+- shared_preferences 只当**兼容副本**：写失败只记日志，不算保存失败。
+  0.73 之前它是唯一去处，而那条 Pigeon 通道会整条断掉——
+  `PlatformException(channel-error, Unable to establish connection on channel:
+  dev.flutter.pigeon.shared_preferences_android.SharedPreferencesApi.getAll)`，
+  一断就"保存失败"（主人 12-10 报的）。**别再让任何关键数据只靠 prefs。**
+- `load()`：文件优先；没有文件就退回 prefs，读到之后立刻搬进文件。
+  prefs 抛异常也只是 `debugPrint`，不许崩到界面上。
+- 失败文案过 `describeSaveError()`，认不出的原样返回。
+- 老测试用的 `SharedPreferences.setMockInitialValues` 仍然有效：文件那层在
+  `flutter test` 里**整层短路**（`FLUTTER_TEST` 环境变量 → 读返 null、写返 false），
+  否则 path_provider 的 channel 在 fake async 下不回话，保存永远卡在半路，
+  `settings_nav_test` 那几条会全部超时。加文件/插件类 IO 都要留这么一道短路。
 
 ### 设置保存（v0.70.0 起有两条路）
 

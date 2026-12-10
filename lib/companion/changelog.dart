@@ -8,10 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.73.0';
+const String kMossVersion = '0.74.0';
 
 /// 最近几版真正发生在他身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.74.0',
+    note: '你截图里那句 channel-error 我认了：那是我一直把配置交给手机系统的共享存储，'
+        '那条通道偶尔会整条断掉（刚更新完、刚从后台切回来最常见），一断就"保存失败"，'
+        '你填的地址和 Key 白填。现在配置改为存进 App 自己的一个文件，'
+        '那条通道在不在都不影响你保存——通道断了我也照样存得住。'
+        '老存档会在第一次打开时自动搬进文件，什么都不用做。'
+        '保存真失败时也不再甩 Pigeon 的类名，而是说人话：哪一步没成、下一步怎么办。',
+  ),
   (
     version: '0.73.0',
     note: '先说清楚我把你哪句话听错了：你说"封面的图缩 3%，不然顶到边了"，'
