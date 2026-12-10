@@ -1,5 +1,7 @@
 import 'package:moss/main.dart' show Message;
 import 'package:moss/ui/message_list.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -62,6 +64,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
     expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+  });
+
+  testWidgets('电脑上多选时没有那条能被误抓的滚动条', (WidgetTester tester) async {
+    // 主人报的：多选里划一下，抓到桌面滚动条，一拖跳到很早的消息。
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      bool grabbable() => tester
+          .widgetList<Scrollbar>(find.byType(Scrollbar))
+          .any((Scrollbar s) => s.interactive ?? true);
+
+      await tester.pumpWidget(_host(messages, onStart: (_) {}));
+      await tester.pumpAndSettle();
+      expect(grabbable(), isTrue, reason: '平时条要能拖，长对话才好定位');
+
+      await tester.pumpWidget(_host(
+        messages,
+        selectionMode: true,
+        selected: const <int>{0},
+        onToggle: (_) {},
+      ));
+      await tester.pumpAndSettle();
+      expect(grabbable(), isFalse, reason: '多选里它只能看，抓不住才不会跳走');
+    } finally {
+      // 这个调试变量必须在测试体里复原，框架会查。
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('不在多选时没有勾选圈，也不拦截点击', (WidgetTester tester) async {

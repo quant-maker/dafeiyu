@@ -78,7 +78,7 @@ class MessageList extends StatelessWidget {
           20,
         );
 
-    return ListView.builder(
+    final Widget list = ListView.builder(
       controller: controller,
       padding: effectivePadding,
       itemCount: messages.length,
@@ -210,6 +210,15 @@ class MessageList extends StatelessWidget {
         );
       },
     );
+
+    // 多选时把桌面滚动条变成"抓不住"的：电脑上那条 thumb 只有几像素宽，
+    // 划一条消息过去就抓住了，一拖直接跳到很早的地方，勾好的全废。
+    // 这里只关掉它的命中测试（interactive: false），条还看得见、滚轮和拖动照旧能滚。
+    if (!selectionMode) return list;
+    return ScrollConfiguration(
+      behavior: const _GrablessScrollBehavior(),
+      child: list,
+    );
   }
 }
 
@@ -334,6 +343,24 @@ class _MessageImageState extends State<_MessageImage> {
         width: widget.width,
         fit: BoxFit.contain,
       ),
+    );
+  }
+}
+
+/// 滚动条照常显示，但不接受拖动——多选时用，免得手一滑就跳走。
+class _GrablessScrollBehavior extends MaterialScrollBehavior {
+  const _GrablessScrollBehavior();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return Scrollbar(
+      controller: details.controller,
+      interactive: false,
+      child: child,
     );
   }
 }

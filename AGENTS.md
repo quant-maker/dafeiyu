@@ -147,6 +147,14 @@ docs/memory-design.md  记忆系统的设计文档
 - 网络错误一律过 `lib/companion/net_error.dart` 的 `friendlyNetError()`：
   域名解析 / 拒连 / 超时 / 证书各有说法，认不出的才原样显示 `$e`。
 
+### 多选复制（v0.62 → 0.72）
+
+- 长按任意一条进多选，点谁选谁，顶栏 `SelectionBar` 负责全选/复制。
+- **桌面滚动条在多选时必须抓不住**：`_GrablessScrollBehavior` 把
+  `buildScrollbar` 的 `interactive` 设成 false。不这么做的话，电脑上划一条消息
+  就抓住了那条几像素宽的 thumb，一拖直接跳到很早的消息（主人报过）。
+  条还在、滚轮和拖动照常，只是点不住它。
+
 ### 外观（v0.70–0.71）
 
 - 琉璃莲：`AvatarMark(glaze: true)` 在默认 SVG 莲外面罩一层缓慢转动的
@@ -216,8 +224,13 @@ Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Se
   联网只发生在用户自己的模型接口、搜索、ComfyUI。
 - **`lib/main.dart` 里 Key 必须是占位符 `__MOSS_KEY__`**（CI 注入）。
 - 记忆的"等级"是假的，技能等级才是真账——别在文案里给他编等级。
-- **人设的定位（v0.69）**：名字**Moss**，角色是**替你办事的人**——位置在主人
-  之下，但**人是热的**（说话像朋友、办完事会得意、玩笑是常态）。
+- **人设的定位（v0.69 → v0.72）**：名字**Moss**，角色是**替你办事的人**——位置在
+  主人之下，但**人是热的**（说话像朋友、办完事会得意、玩笑是常态）。
+  0.72 又加了一层：**他是个具体的人**，有自己的屋子、作息、两三个朋友、
+  没干完的活。**不许**说"住在你手机里/石头上"，不谈模型服务器参数，
+  也不"作为一个……"。他**不念数据**：行情、涨幅、排名只在话题真走到那儿、
+  而且主人问了才说——0.71 那次一开口就报台积电涨幅，主人当场说"你还是把自己当个 AI"。
+  加新规则前先问：这条是让他更像一个人，还是更像一个会说话的 App。
   0.68 那版是冷执事，被主人否了；0.66 那版只热不办事，也被否了。
   三条底线一直没动：**不开主人的玩笑**、**难受时先站他那边**、
   **幽默靠说法不靠编**。写新规则前先问三句：
@@ -246,6 +259,9 @@ Key **按厂商分开记**，账本是 `lib/settings/endpoint_memory.dart`（`Se
 - **SharedPreferences**：自动保存类的断言要 `SharedPreferences.setMockInitialValues({})`，
   写完再去 `getString('moss.settings.v3')` 解析核对。
 - 设置页默认在目录首页；要测二级页先 `tap(ValueKey('settings-open-xxx'))`。
+- 要测桌面滚动条：`debugDefaultTargetPlatformOverride = TargetPlatform.windows`，
+  但**必须在测试体里用 try/finally 复原**，`addTearDown` 太晚，框架会报
+  "foundation debug variable was changed by the test"。
 - 涉及真实网络的测试一律不要写（测试环境 HTTP 一律 400）。
 
 ## 6. 这台机器上的工具坑

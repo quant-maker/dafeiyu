@@ -92,6 +92,25 @@ void main() {
     expect(kPresetPersona, contains('不是你想要'));
   });
 
+  test('0.71 那版（住在石头上、住在手机里）迁到"一个人"这版', () async {
+    SharedPreferences.setMockInitialValues({
+      'moss.settings.v3': '{"persona":${_json(kPresetPersonaMoss71)},'
+          '"baseUrl":"https://x/v1","apiKey":"k","model":"m"}',
+    });
+
+    final Settings s = await Settings.load();
+    expect(s.persona, kPresetPersona);
+    // 主人 0.72 的原话：要的是个人，有自己的家、自己的生活、自己的朋友。
+    expect(s.persona, contains('一个人'));
+    expect(s.persona, contains('你有自己的日子'));
+    expect(s.persona, contains('你有朋友'));
+    expect(s.persona, isNot(contains('石头')));
+    expect(s.persona, isNot(contains('在你手机里')));
+    expect(s.persona, isNot(contains('住在他手机里')));
+    // 不念数据：一开口就甩行情那段是这次报的问题。
+    expect(s.persona, contains('一开口就甩数据不是聊天'));
+  });
+
   test('a user-customised persona is left untouched', () async {
     SharedPreferences.setMockInitialValues({
       'moss.settings.v3': '{"persona":${_json('你是我专属的猫娘。')},'
