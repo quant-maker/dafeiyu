@@ -128,7 +128,7 @@ class _FootprintsPageState extends State<FootprintsPage> {
                             ),
                           ),
                           const SizedBox(width: AppSpacing.m),
-                          const Expanded(
+                          Expanded(
                             child: Divider(
                               color: AppPalette.line,
                               height: 1,

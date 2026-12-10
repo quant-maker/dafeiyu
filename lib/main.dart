@@ -48,6 +48,7 @@ import 'companion/turn_status.dart';
 import 'companion/changelog.dart';
 import 'companion/keyless_search.dart';
 import 'companion/net_error.dart';
+import 'ui/skin.dart';
 import 'companion/memory_index.dart';
 import 'companion/writing.dart';
 import 'companion/fetch_fallback.dart';
@@ -303,7 +304,11 @@ const kResearcherPersona = '''你是「苔总」，一名幽默风险的量化�
 - 默认正常聊天，不主动甩分数；在他开玩笑、征求意见、或明显接近踩线时，才给一句简短读数。
 - 职业信条：可控的幽默才是资产。不为显得有趣而冒险。''';
 
-void main() => runApp(const MossApp());
+void main() {
+  // 先按出厂皮肤上色，读到设置之后由 syncSkin 切到存档里那套。
+  AppPalette.applySkin(MossSkin.moss.palette);
+  runApp(const MossApp());
+}
 
 String defaultBaseUrl() {
   if (kIsWeb) return '${Uri.base.origin}/v1';
@@ -445,8 +450,13 @@ class Settings {
   double ttsSpeed;
   int proactiveIdleMinutes;
 
-  /// 默认莲花换成会流动的琉璃七彩（用自己的头像时不生效）。
-  bool glazeAvatar;
+  /// 皮肤 id（'moss' / 'glaze'）。见 `lib/ui/skin.dart`。
+  ///
+  /// 一套皮肤会同时换主色、底色、环境光和浏览器标题，不只是换 logo。
+  String skin;
+
+  /// 老字段：v0.70 的「琉璃莲花」开关。现在由皮肤推导，存档里仍写一份。
+  bool get glazeAvatar => skin == 'glaze';
 
   Settings({
     required this.baseUrl,
@@ -499,7 +509,7 @@ class Settings {
     this.ttsSid = 47,
     this.ttsSpeed = 1.0,
     this.proactiveIdleMinutes = 8,
-    this.glazeAvatar = false,
+    this.skin = 'moss',
   }) : endpoints = endpoints ?? EndpointMemory();
 
   static const _k = 'moss.settings.v3';
@@ -603,7 +613,9 @@ class Settings {
       ttsSid: (j['ttsSid'] as num?)?.toInt() ?? 47,
       ttsSpeed: (j['ttsSpeed'] as num?)?.toDouble() ?? 1.0,
       proactiveIdleMinutes: (j['proactiveIdleMinutes'] as num?)?.toInt() ?? 8,
-      glazeAvatar: j['glazeAvatar'] == true,
+      // 0.70 只存过 glazeAvatar；那一版的用户应当直接落到琉璃皮肤。
+      skin: (j['skin'] as String?) ??
+          ((j['glazeAvatar'] == true) ? 'glaze' : 'moss'),
     );
   }
 
@@ -681,6 +693,7 @@ class Settings {
         'ttsSid': ttsSid,
         'ttsSpeed': ttsSpeed,
         'proactiveIdleMinutes': proactiveIdleMinutes,
+        'skin': skin,
         'glazeAvatar': glazeAvatar,
       }),
     );
@@ -980,11 +993,18 @@ class MossApp extends StatelessWidget {
   const MossApp({super.key});
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Moss',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(),
-      home: const ChatPage(),
+    // 皮肤放在最外层：换皮肤要连 MaterialApp 一起重建——主题、浏览器标签标题
+    // （MaterialApp.title 在 Web 上就是标签页名字）都在这里定。
+    return ValueListenableBuilder<MossSkin>(
+      valueListenable: activeSkin,
+      builder: (BuildContext context, MossSkin skin, Widget? _) {
+        return MaterialApp(
+          title: skin.webTitle,
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.dark(),
+          home: const ChatPage(),
+        );
+      },
     );
   }
 }
@@ -1370,6 +1390,7 @@ String _workFailReason = '';
       debugPrint('[moss] settings loaded base=${s.baseUrl} model=${s.model} keyLen=${s.apiKey.length}');
       if (mounted) {
         setState(() => _settings = s);
+        syncSkin(s.skin);
         _armPresence();
         unawaited(_bootHeartbeat());
         _bootMemoryOnce();
@@ -1651,6 +1672,7 @@ String _workFailReason = '';
     _probeCache.invalidate();
     if (!mounted) return;
     setState(() => _settings = latest);
+    syncSkin(latest.skin);
     _armPresence();
     unawaited(_checkComfyState());
   }
@@ -5375,13 +5397,16 @@ String _workFailReason = '';
     return SceneMood.idle;
   }
 
+  /// 顶栏那一行小字。
+  ///
+  /// 以前是「型号 · key✓12 · 域名」。主人说这串没意义——它既不说明现在能不能聊，
+  /// 也不说明在忙什么。空着就安静待着，忙的时候才有话说。
   String _statusLine() {
     if (_busy) return _turnStatus().text;
     final s = _settings;
     if (s == null) return '加载设置中…';
-    final keyState = s.apiKey.isEmpty ? 'key✗' : 'key✓${s.apiKey.length}';
-    final host = Uri.tryParse(s.baseUrl)?.host ?? s.baseUrl;
-    return '${s.model.isEmpty ? '未选模型' : s.model} · $keyState · $host';
+    if (s.apiKey.trim().isEmpty) return '还没填 Key';
+    return '在的';
   }
 
   // ---------------- speech out ----------------
@@ -6289,7 +6314,7 @@ String _workFailReason = '';
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
       child: Row(
         children: <Widget>[
-          const Icon(Icons.auto_awesome, size: 14, color: AppPalette.primary),
+          Icon(Icons.auto_awesome, size: 14, color: AppPalette.primary),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
@@ -6433,8 +6458,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 保存失败要说出来，不能悄悄吞掉（这本就是主人报的毛病）。
   String? _saveError;
-  bool _savedOnce = false;
-  late bool _glazeAvatar;
+  /// 有没有还没落盘的改动。它决定保存按钮显示「保存」还是「已保存」。
+  bool _dirty = false;
+
+  /// 每次改动 +1；写盘回来发现值变了说明期间又改了，dirty 不能抹。
+  int _revision = 0;
+  late String _skin;
   late final TextEditingController _asr;
   late final TextEditingController _asrBase;
   late final TextEditingController _asrKey;
@@ -6511,8 +6540,11 @@ class _SettingsPageState extends State<SettingsPage> {
       return 'ComfyUI $comfy · 搜索${_searchProvider.isEmpty ? '未选' : _searchProvider}';
     }
 
-    String selfLine() =>
-        (_avatar == null || _avatar!.isEmpty) ? '默认头像' : '自定义头像';
+    String selfLine() {
+      final String avatar =
+          (_avatar == null || _avatar!.isEmpty) ? '默认头像' : '自定义头像';
+      return '$avatar · ${skinFromId(_skin).name}';
+    }
 
     Widget group(String title, List<Widget> rows) {
       final spaced = <Widget>[];
@@ -6626,12 +6658,13 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 换页前先把当前这页存下来——这就是「自动保存」：
   /// 不用记着点保存，离开就等于保存。
   Future<void> _persist() async {
+    final int at = _revision;
     try {
       await _collect().save();
       if (mounted) {
         setState(() {
           _saveError = null;
-          _savedOnce = true;
+          if (_revision == at) _dirty = false;
         });
       }
     } catch (e) {
@@ -6645,13 +6678,13 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _saveNow() async {
     _autosave?.cancel();
     await _persist();
-    if (!mounted) return;
+    if (!mounted || _saveError == null) return;
+    // 成功了不用弹窗——按钮自己会从「保存」变成「已保存」。
+    // 只有失败必须打断一下，这种事不能静默。
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(_saveError == null
-            ? '已保存，回到聊天就生效'
-            : '保存失败：$_saveError'),
-        duration: const Duration(seconds: 2),
+        content: Text('保存失败：$_saveError'),
+        duration: const Duration(seconds: 3),
       ),
     );
   }
@@ -6740,6 +6773,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 输了就存，但别每一帧都写盘。
   void _autosaveSoon() {
+    _revision++;
+    if (!_dirty && mounted) {
+      setState(() => _dirty = true);
+    }
     _autosave?.cancel();
     _autosave = Timer(const Duration(milliseconds: 700), () {
       if (mounted) unawaited(_persist());
@@ -6804,7 +6841,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _base = TextEditingController(text: widget.initial.baseUrl);
     _key = TextEditingController(text: widget.initial.apiKey);
     _model = TextEditingController(text: widget.initial.model);
-    _glazeAvatar = widget.initial.glazeAvatar;
+    _skin = widget.initial.skin;
     _persona = TextEditingController(text: widget.initial.persona);
     _memoryEnabled = widget.initial.memoryEnabled;
     _privacyLocalOnly = widget.initial.privacyLocalOnly;
@@ -7354,7 +7391,7 @@ class _SettingsPageState extends State<SettingsPage> {
       toolboxAutoApprove: _toolboxAutoApprove,
       searchKey: _searchKey.text.trim(),
       searchProvider: _searchProvider,
-      glazeAvatar: _glazeAvatar,
+      skin: _skin,
     );
   }
 
@@ -7743,31 +7780,29 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
         title: Text(_pageTitle),
         actions: [
-          TextButton(
-            key: const ValueKey('settings-save'),
-            onPressed: () => unawaited(_saveNow()),
-            child: const Text('保存'),
-          ),
+          // 一枚按钮兼两个状态：亮着写「保存」= 还有改动没落盘；
+          // 存完就地变暗、换勾、写「已保存」。颜色自己会说话，不用两套文案。
           Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(
-                  _saveError != null ? Icons.error_outline : Icons.cloud_done_outlined,
-                  size: 15,
-                  color: _saveError != null ? AppPalette.danger : AppPalette.text3,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  _saveError != null
-                      ? '保存失败'
-                      : (_savedOnce ? '已保存' : '自动保存'),
-                  style: AppType.caption.copyWith(
-                    color: _saveError != null ? AppPalette.danger : AppPalette.text3,
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.only(right: 10),
+            child: TextButton.icon(
+              key: const ValueKey('settings-save'),
+              onPressed: () => unawaited(_saveNow()),
+              icon: Icon(
+                _saveError != null
+                    ? Icons.error_outline
+                    : (_dirty ? Icons.save_outlined : Icons.check_rounded),
+                size: 16,
+              ),
+              label: Text(
+                _saveError != null
+                    ? '保存失败'
+                    : (_dirty ? '保存' : '已保存'),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: _saveError != null
+                    ? AppPalette.danger
+                    : (_dirty ? AppPalette.primary : AppPalette.text3),
+              ),
             ),
           ),
         ],
@@ -7958,7 +7993,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       title: 'Moss',
                       subtitle: '聊天和足迹里都会用它。',
                       imageBase64: _avatar,
-                      glaze: _glazeAvatar,
+                      glaze: _skin == 'glaze',
                       error: _avatarError,
                       onPick: _pickAvatar,
                       onReset: _avatar == null ? null : _resetAvatar,
@@ -7982,19 +8017,28 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              SwitchListTile(
-                key: const ValueKey('settings-glaze'),
-                contentPadding: EdgeInsets.zero,
-                value: _glazeAvatar,
-                onChanged: (v) {
-                  setState(() => _glazeAvatar = v);
-                  unawaited(_persist());
-                },
-                title: const Text('琉璃莲花'),
-                subtitle: const Text(
-                    '默认的绿莲换成一朵缓缓流动的七彩琉璃；用自己的头像时不生效。'),
+              const SizedBox(height: 10),
+              const Text('主题', style: AppType.subtitle),
+              const SizedBox(height: 2),
+              Text(
+                '换一套皮肤：主色、底色、环境光、莲花的材质一起换。',
+                style: AppType.caption.copyWith(color: AppPalette.text3),
               ),
+              const SizedBox(height: 10),
+              for (final MossSkin skin in MossSkin.values)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _SkinTile(
+                    skin: skin,
+                    selected: _skin == skin.id,
+                    onTap: () {
+                      setState(() => _skin = skin.id);
+                      // 立刻生效——皮肤要当场看得见，不能等保存。
+                      applySkin(skin);
+                      unawaited(_persist());
+                    },
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 16),
@@ -8649,7 +8693,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
               if (widget.onRestoreChat != null) ...[
                 const SizedBox(height: 16),
-                const Divider(height: 1, color: AppPalette.line),
+                Divider(height: 1, color: AppPalette.line),
                 const SizedBox(height: 14),
                 const SectionHeader(label: '会话'),
                 const SizedBox(height: AppSpacing.s),
@@ -8663,7 +8707,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
               const SizedBox(height: 16),
-              const Divider(height: 1, color: AppPalette.line),
+              Divider(height: 1, color: AppPalette.line),
               const SizedBox(height: 14),
               const SectionHeader(label: '主动'),
               const SizedBox(height: AppSpacing.s),
@@ -8845,7 +8889,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             value: skill.levelProgress,
                             minHeight: 4,
                             backgroundColor: AppPalette.line,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
+                            valueColor: AlwaysStoppedAnimation<Color>(
                               AppPalette.primaryDeep,
                             ),
                           ),
@@ -9326,7 +9370,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: AppType.caption.copyWith(color: AppPalette.text3),
               ),
               const SizedBox(height: 8),
-              Text('Moss $kMossVersion', style: AppType.caption.copyWith(color: AppPalette.text3)),
+              Text(
+                'Moss $kMossVersion · 皮肤：${skinFromId(_skin).name}',
+                style: AppType.caption.copyWith(color: AppPalette.text3),
+              ),
             ],
           ),
                   ],
@@ -9397,6 +9444,84 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+}
+
+/// 设置页里的一张皮肤卡：左边是这朵莲长什么样，右边是名字和一句话。
+class _SkinTile extends StatelessWidget {
+  const _SkinTile({
+    required this.skin,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final MossSkin skin;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette p = skin.palette;
+    return InkWell(
+      key: ValueKey<String>('settings-skin-${skin.id}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadii.l),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: selected ? p.primary.withValues(alpha: .10) : Colors.white.withValues(alpha: .03),
+          borderRadius: BorderRadius.circular(AppRadii.l),
+          border: Border.all(
+            color: selected ? p.primary.withValues(alpha: .55) : AppPalette.line,
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            AvatarMark(size: 44, glow: true, glaze: skin.glazeAvatar),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Text(
+                        skin.name,
+                        style: AppType.subtitle.copyWith(
+                          color: selected ? p.primary : AppPalette.text1,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _dot(p.primary),
+                      _dot(p.accent),
+                      _dot(p.mint),
+                      const SizedBox(width: 8),
+                      if (selected)
+                        Icon(Icons.check_circle, size: 14, color: p.primary),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    skin.blurb,
+                    style: AppType.caption.copyWith(color: AppPalette.text3),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dot(Color c) => Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+        ),
+      );
 }
 
 class _AvatarSettingsBlock extends StatelessWidget {
@@ -9612,7 +9737,7 @@ class _SettingsTile extends StatelessWidget {
                   ),
                 )
               else
-                const Icon(Icons.chevron_right, size: 18, color: AppPalette.text4),
+                Icon(Icons.chevron_right, size: 18, color: AppPalette.text4),
             ],
           ),
         ),

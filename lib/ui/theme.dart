@@ -40,7 +40,7 @@ abstract final class AppTheme {
     );
 
     final OutlineInputBorder inputBorder = OutlineInputBorder(
-      borderSide: const BorderSide(color: AppPalette.line),
+      borderSide: BorderSide(color: AppPalette.line),
       borderRadius: BorderRadius.circular(AppRadii.l),
     );
     final OutlineInputBorder focusedInputBorder = OutlineInputBorder(
@@ -66,7 +66,7 @@ abstract final class AppTheme {
         titleTextStyle: AppType.title.copyWith(color: AppPalette.text1),
       ),
       textTheme: textTheme,
-      iconTheme: const IconThemeData(color: AppPalette.text2, size: 20),
+      iconTheme: IconThemeData(color: AppPalette.text2, size: 20),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white.withValues(alpha: .05),
@@ -99,7 +99,7 @@ abstract final class AppTheme {
           textStyle: AppType.subtitle,
           minimumSize: const Size(0, 44),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-          side: const BorderSide(color: AppPalette.lineStrong),
+          side: BorderSide(color: AppPalette.lineStrong),
           shape: pillShape,
         ),
       ),
@@ -115,7 +115,7 @@ abstract final class AppTheme {
               : AppPalette.lineStrong;
         }),
       ),
-      sliderTheme: const SliderThemeData(
+      sliderTheme: SliderThemeData(
         trackHeight: 5,
         activeTrackColor: AppPalette.primary,
         inactiveTrackColor: AppPalette.lineStrong,
@@ -136,13 +136,13 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppRadii.xl),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: AppPalette.surfaceAlt,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
-      dividerTheme: const DividerThemeData(
+      dividerTheme: DividerThemeData(
         color: AppPalette.line,
         thickness: 1,
         space: 1,
@@ -157,13 +157,13 @@ abstract final class AppTheme {
       dropdownMenuTheme: DropdownMenuThemeData(
         textStyle: AppType.bodySmall.copyWith(color: AppPalette.text1),
         menuStyle: MenuStyle(
-          backgroundColor: const WidgetStatePropertyAll(
+          backgroundColor: WidgetStatePropertyAll(
             AppPalette.surfaceHi,
           ),
           shape: WidgetStatePropertyAll(pillShape),
         ),
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
+      progressIndicatorTheme: ProgressIndicatorThemeData(
         color: AppPalette.primary,
         linearTrackColor: AppPalette.lineStrong,
         circularTrackColor: AppPalette.lineStrong,

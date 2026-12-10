@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moss/main.dart';
+import 'package:moss/ui/skin.dart';
+import 'package:moss/ui/tokens.dart';
 import 'package:moss/ui/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -123,39 +125,68 @@ void main() {
     expect(saved['memoryEnabled'], isFalse, reason: '刚才关掉的开关要落盘');
   });
 
-  testWidgets('「保存」按钮立刻落盘，并回一句话', (WidgetTester tester) async {
+  testWidgets('「保存」按钮立刻落盘，按钮就地变成「已保存」', (WidgetTester tester) async {
     // 主人报过"自动保存好像没生效"：这时需要一个点了就有反馈的按钮。
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await pumpSettings(tester);
+
+    // 先改点东西，让按钮变"脏"
+    await tester.tap(find.byKey(const ValueKey('settings-open-model')));
+    await tester.pumpAndSettle();
+    // 要真的改内容：文本没变的话 onChanged 不会触发，按钮也不会变脏。
+    await tester.enterText(
+      find.byKey(const ValueKey('settings-base-chat')),
+      'https://api.deepseek.com/v2',
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('保存'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-save')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.text('已保存，回到聊天就生效'), findsOneWidget);
+    // 存完就地变成「已保存」——一个按钮两种状态，靠颜色和勾区分。
+    expect(find.text('已保存'), findsOneWidget);
+    expect(find.text('保存'), findsNothing);
 
     final sp = await SharedPreferences.getInstance();
     expect(sp.getString('moss.settings.v3'), isNotNull);
   });
 
-  testWidgets('琉璃莲花的开关会写进设置', (WidgetTester tester) async {
+  testWidgets('换皮肤：配色当场变、会落盘、浏览器标题跟着换', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(AppPalette.resetSkin);
+    addTearDown(() => applySkin(MossSkin.moss));
     await pumpSettings(tester);
 
-    await tester.tap(find.byKey(const ValueKey('settings-open-self')));
-    await tester.pumpAndSettle();
+    final Color mossPrimary = AppPalette.primary;
+    expect(mossPrimary, MossColors.primary, reason: '默认是苔藓那套');
 
-    final switchTile = find.byKey(const ValueKey('settings-glaze'));
-    expect(switchTile, findsOneWidget);
-    await tester.tap(find.descendant(of: switchTile, matching: find.byType(Switch)));
-    // 琉璃是全应用唯一一直在动的装饰，pumpAndSettle 会等不到头。
+    await tester.tap(find.byKey(const ValueKey('settings-open-self')));
+    // 皮肤卡里那张琉璃莲一直在动，这一页永远 settle 不了。
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+
+    // 两套皮肤都在，当前那套带勾
+    expect(find.byKey(const ValueKey('settings-skin-moss')), findsOneWidget);
+    final glazeTile = find.byKey(const ValueKey('settings-skin-glaze'));
+    expect(glazeTile, findsOneWidget);
+
+    await tester.tap(glazeTile);
+    // 琉璃的莲花一直在动，pumpAndSettle 会等不到头。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(AppPalette.primary, isNot(mossPrimary), reason: '换皮肤要连主色一起换');
+    expect(activeSkin.value, MossSkin.glaze);
+    expect(MossSkin.glaze.webTitle, 'Moss · 琉璃');
 
     final sp = await SharedPreferences.getInstance();
     final raw = sp.getString('moss.settings.v3');
     expect(raw, isNotNull);
     final saved = jsonDecode(raw!) as Map<String, dynamic>;
+    expect(saved['skin'], 'glaze');
+    // 老字段仍写一份，0.70 的存档读得懂
     expect(saved['glazeAvatar'], isTrue);
   });
 }

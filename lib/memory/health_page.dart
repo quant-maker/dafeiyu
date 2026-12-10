@@ -137,7 +137,7 @@ class _MemoryHealthPageState extends State<MemoryHealthPage> {
                                   value: h.fullness,
                                   minHeight: 8,
                                   backgroundColor: AppPalette.surfaceAlt,
-                                  valueColor: const AlwaysStoppedAnimation<Color>(AppPalette.primary),
+                                  valueColor: AlwaysStoppedAnimation<Color>(AppPalette.primary),
                                 ),
                               ),
                               const SizedBox(height: AppSpacing.s),

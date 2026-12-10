@@ -374,7 +374,7 @@ class _PlusMenu extends StatelessWidget {
       key: const ValueKey<String>('composer-plus'),
       tooltip: '更多',
       padding: EdgeInsets.zero,
-      icon: const Icon(Icons.add_circle_outline, size: 22, color: AppPalette.text2),
+      icon: Icon(Icons.add_circle_outline, size: 22, color: AppPalette.text2),
       color: AppPalette.surfaceHi,
       onSelected: (String value) {
         if (value == 'image') onImage?.call();

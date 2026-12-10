@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:video_player/video_player.dart';
 
+import '../ui/skin.dart';
+
 /// Where the character currently is in her little life.
 enum SceneMood { idle, listening, thinking, speaking, away }
 
@@ -275,8 +277,8 @@ class _SceneStageState extends State<SceneStage> with TickerProviderStateMixin {
                     center: Alignment(dx, dy - .35),
                     radius: 1.25,
                     colors: [
-                      const Color(0xFFFFE2B8).withValues(alpha: .08 + pulse * .05),
-                      const Color(0x00FFE2B8),
+                      activeSkin.value.glowWarm.withValues(alpha: .08 + pulse * .05),
+                      activeSkin.value.glowWarm.withValues(alpha: 0),
                     ],
                   ),
                 ),
@@ -287,8 +289,8 @@ class _SceneStageState extends State<SceneStage> with TickerProviderStateMixin {
                     center: Alignment(-.7, .25),
                     radius: .95,
                     colors: [
-                      const Color(0xFF8FD3C4).withValues(alpha: .04 + pulse * .03),
-                      const Color(0x008FD3C4),
+                      activeSkin.value.glowCool.withValues(alpha: .04 + pulse * .03),
+                      activeSkin.value.glowCool.withValues(alpha: 0),
                     ],
                   ),
                 ),

@@ -257,7 +257,7 @@ class TypingDots extends StatefulWidget {
   const TypingDots({
     super.key,
     this.count = 3,
-    this.color = AppPalette.warm,
+    this.color = MossColors.warm,
   });
 
   final int count;

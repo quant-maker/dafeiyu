@@ -314,7 +314,7 @@ class _MoreMenu extends StatelessWidget {
     return PopupMenuButton<String>(
       key: const ValueKey<String>('more-menu'),
       tooltip: '更多',
-      icon: const Icon(Icons.more_horiz_rounded, color: AppPalette.text2),
+      icon: Icon(Icons.more_horiz_rounded, color: AppPalette.text2),
       color: AppPalette.surfaceHi,
       onSelected: (String value) {
         switch (value) {

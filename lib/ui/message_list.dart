@@ -236,7 +236,7 @@ class _GameCard extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const Icon(Icons.sports_esports_outlined, size: 20, color: AppPalette.primary),
+                Icon(Icons.sports_esports_outlined, size: 20, color: AppPalette.primary),
                 const SizedBox(width: 10),
                 Flexible(
                   child: Column(
@@ -282,11 +282,11 @@ class _SelectionMark extends StatelessWidget {
     return Container(
       width: 26,
       height: 26,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: AppPalette.primary,
       ),
-      child: const Icon(Icons.check_rounded, size: 17, color: AppPalette.ink),
+      child: Icon(Icons.check_rounded, size: 17, color: AppPalette.ink),
     );
   }
 }

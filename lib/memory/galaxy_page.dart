@@ -306,7 +306,7 @@ class _GalaxyPageState extends State<GalaxyPage> with SingleTickerProviderStateM
         ],
       ),
       body: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: RadialGradient(
             center: Alignment(0, -0.2),
             radius: 1.1,
@@ -329,7 +329,7 @@ class _GalaxyPageState extends State<GalaxyPage> with SingleTickerProviderStateM
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
-                              const Icon(Icons.auto_awesome_outlined, size: 40, color: AppPalette.text4),
+                              Icon(Icons.auto_awesome_outlined, size: 40, color: AppPalette.text4),
                               const SizedBox(height: AppSpacing.m),
                               Text(
                                 '还没有星。\n多聊几句，他会把人、事、地方连起来。',

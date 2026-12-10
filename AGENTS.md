@@ -107,11 +107,34 @@ docs/memory-design.md  记忆系统的设计文档
   否则只渲染对应的 `if (_page == 'xxx') ...[ ]` 分支。
 - 每个二级页的卡片仍然是一段 `SectionCard(...)`，**内部代码没有改**——
   加内容就往对应分支里加，别把卡片搬到别处。
-- 保存是**自动的**：`_persist()` 在换页、回目录、离开设置时都写盘。
-  没有"保存"按钮，也别加回来。
+- 保存：自动（`_persist()` 在换页、回目录、离开设置、700ms 防抖时写盘）
+  **加**一枚手动「保存」按钮——主人要的是确定的反馈，见下面「设置保存」一节。
 - `focusComfy` / `focusToolbox` 进来时要落到 `tools` 页（`initState` 里设 `_page`）。
 - 新增一页要动四处：`_pageTitles`、`_homeRows()` 里一行 `_NavRow`、
   `if (_page == 'xxx') ...[ ]` 分支、以及 `test/settings_nav_test.dart`。
+
+### 皮肤 / 主题（v0.71.0）
+
+- 皮肤只有两套：`MossSkin.moss`（苔藓，出厂）和 `MossSkin.glaze`（琉璃）。
+  定义在 `lib/ui/skin.dart`，一套 = `AppPalette` + 环境光 + 莲花材质 + 浏览器标题。
+- **杠杆**：`AppPalette` 的静态色从 `const` 改成了可变的"当前皮肤"。
+  `applySkin()` 重新赋值 → `activeSkin`（ValueNotifier）通知根组件重建 →
+  全应用 300 多处用色一起变。代价是颜色不能出现在 `const` 构造里，
+  已把 20 来处 `const` 去掉；**加新代码时别再把 AppPalette 写进 const**。
+- 出厂常量在 `MossColors`（构造函数默认值必须仍是编译期常量）。
+- 切换路径：设置页点皮肤卡 → `applySkin()`（当场生效）+ `_persist()`；
+  聊天页读到设置后 `syncSkin()`。Web 的标签标题来自 `MaterialApp.title`，
+  跟着皮肤走（`Moss` / `Moss · 琉璃`）；`web/index.html` 和 `manifest.json`
+  里的那份是首屏静态值，不随皮肤变。
+- 测试里换完皮肤要 `addTearDown(AppPalette.resetSkin)`，静态会串味。
+- 皮肤卡上的琉璃莲一直在动：这一页**不能** `pumpAndSettle`。
+
+### 状态行与保存按钮（v0.71.0）
+
+- 顶栏小字只说状态：`在的` / `还没填 Key` / 忙碌时的 `_turnStatus().text`。
+  型号、Key 长度、域名不再上屏（主人明确说没意义）。
+- 设置页只有一枚保存按钮（`settings-save`）：`_dirty` 时是主色 + 「保存」，
+  存完变灰 + 勾 + 「已保存」，失败是红色 + 「保存失败」。
 
 ### 设置保存（v0.70.0 起有两条路）
 
@@ -124,10 +147,12 @@ docs/memory-design.md  记忆系统的设计文档
 - 网络错误一律过 `lib/companion/net_error.dart` 的 `friendlyNetError()`：
   域名解析 / 拒连 / 超时 / 证书各有说法，认不出的才原样显示 `$e`。
 
-### 外观：琉璃莲花（v0.70.0）
+### 外观（v0.70–0.71）
 
-- `Settings.glazeAvatar`（设置 → 自己 → 琉璃莲花）。开着时默认 SVG 莲外面罩一层
-  缓慢转动的 `SweepGradient`（`AvatarMark(glaze: true)`），自己上传头像时不生效。
+- 琉璃莲：`AvatarMark(glaze: true)` 在默认 SVG 莲外面罩一层缓慢转动的
+  `SweepGradient`。**必须用 `BlendMode.hue`**：那朵莲的 SVG 自带一个深色圆盘，
+  `srcATop` 会把整盘刷成渐变（出来是一张纯色饼，0.70.0 就是这么翻的）。
+  自己上传头像时不生效。
 - 它一直在动，所以**测试里不能用 `pumpAndSettle`**，要用 `pump(Duration)`。
 - 顶栏 `ChatAppBar(showIdentity: false)`：手机上去掉小头像和「Moss」标题，
   只留状态行——空状态中央那朵大莲已经够显眼了。

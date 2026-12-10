@@ -749,7 +749,7 @@ class _ComfyPageState extends State<ComfyPage> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              const Icon(Icons.rule_folder_outlined, size: 18, color: AppPalette.warm),
+              Icon(Icons.rule_folder_outlined, size: 18, color: AppPalette.warm),
               const SizedBox(width: AppSpacing.s),
               Expanded(
                 child: Text(

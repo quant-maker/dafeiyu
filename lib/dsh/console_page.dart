@@ -218,7 +218,7 @@ class _DshConsolePageState extends State<DshConsolePage> {
             IconButton(
               tooltip: '叫停',
               onPressed: _cancel,
-              icon: const Icon(Icons.stop_circle_outlined, size: 20, color: AppPalette.danger),
+              icon: Icon(Icons.stop_circle_outlined, size: 20, color: AppPalette.danger),
             ),
         ],
       ),
@@ -295,7 +295,7 @@ class _DshConsolePageState extends State<DshConsolePage> {
                       fixedSize: const Size(46, 46),
                     ),
                     icon: _starting
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 16,
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2, color: AppPalette.ink),

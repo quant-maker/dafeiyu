@@ -2,33 +2,61 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+/// 出厂（苔藓）皮肤的颜色常量。
+///
+/// [AppPalette] 的构造函数默认值和"恢复出厂"都用这里——静态色改可变了，
+/// 默认参数却必须仍是编译期常量，所以单独放一份 const。
+abstract final class MossColors {
+  static const Color ink = Color(0xFF050607);
+  static const Color surface = Color(0xFF0B0E10);
+  static const Color surfaceAlt = Color(0xFF12171A);
+  static const Color surfaceHi = Color(0xFF1B2226);
+  static const Color primary = Color(0xFF8FD3C4);
+  static const Color primaryDeep = Color(0xFF4F9E8F);
+  static const Color primaryInk = Color(0xFF06211C);
+  static const Color accent = Color(0xFFD9786B);
+  static const Color warm = Color(0xFFE8D6AE);
+  static const Color warmDeep = Color(0xFFCBAA76);
+  static const Color mint = Color(0xFFA9C8BA);
+  static const Color danger = Color(0xFFE06B5F);
+  static const Color text1 = Color(0xFFF2F5F3);
+  static const Color text2 = Color(0x9EF2F5F3);
+  static const Color text3 = Color(0x8CF2F5F3);
+  static const Color text4 = Color(0x42F2F5F3);
+  static const Color line = Color(0x14F2F5F3);
+  static const Color lineStrong = Color(0x24F2F5F3);
+  static const Color bubbleSurface = Color(0xFF13181B);
+  static const Color bubbleMine = Color(0xFF1A2226);
+  static const Color composerSurface = Color(0xE6090C0E);
+}
+
 /// Canonical color palette. Values are the single source of truth for both
 /// static access (`AppPalette.primary`) and token access
 /// (`AppTokens.standard().palette.primary`).
 @immutable
 final class AppPalette {
   const AppPalette({
-    Color ink = AppPalette.ink,
-    Color surface = AppPalette.surface,
-    Color surfaceAlt = AppPalette.surfaceAlt,
-    Color surfaceHi = AppPalette.surfaceHi,
-    Color primary = AppPalette.primary,
-    Color primaryDeep = AppPalette.primaryDeep,
-    Color primaryInk = AppPalette.primaryInk,
-    Color accent = AppPalette.accent,
-    Color warm = AppPalette.warm,
-    Color warmDeep = AppPalette.warmDeep,
-    Color mint = AppPalette.mint,
-    Color danger = AppPalette.danger,
-    Color text1 = AppPalette.text1,
-    Color text2 = AppPalette.text2,
-    Color text3 = AppPalette.text3,
-    Color text4 = AppPalette.text4,
-    Color line = AppPalette.line,
-    Color lineStrong = AppPalette.lineStrong,
-    Color bubbleSurface = AppPalette.bubbleSurface,
-    Color bubbleMine = AppPalette.bubbleMine,
-    Color composerSurface = AppPalette.composerSurface,
+    Color ink = MossColors.ink,
+    Color surface = MossColors.surface,
+    Color surfaceAlt = MossColors.surfaceAlt,
+    Color surfaceHi = MossColors.surfaceHi,
+    Color primary = MossColors.primary,
+    Color primaryDeep = MossColors.primaryDeep,
+    Color primaryInk = MossColors.primaryInk,
+    Color accent = MossColors.accent,
+    Color warm = MossColors.warm,
+    Color warmDeep = MossColors.warmDeep,
+    Color mint = MossColors.mint,
+    Color danger = MossColors.danger,
+    Color text1 = MossColors.text1,
+    Color text2 = MossColors.text2,
+    Color text3 = MossColors.text3,
+    Color text4 = MossColors.text4,
+    Color line = MossColors.line,
+    Color lineStrong = MossColors.lineStrong,
+    Color bubbleSurface = MossColors.bubbleSurface,
+    Color bubbleMine = MossColors.bubbleMine,
+    Color composerSurface = MossColors.composerSurface,
   }) : _ink = ink,
        _surface = surface,
        _surfaceAlt = surfaceAlt,
@@ -51,27 +79,74 @@ final class AppPalette {
        _bubbleMine = bubbleMine,
        _composerSurface = composerSurface;
 
-  static const Color ink = Color(0xFF050607);
-  static const Color surface = Color(0xFF0B0E10);
-  static const Color surfaceAlt = Color(0xFF12171A);
-  static const Color surfaceHi = Color(0xFF1B2226);
-  static const Color primary = Color(0xFF8FD3C4);
-  static const Color primaryDeep = Color(0xFF4F9E8F);
-  static const Color primaryInk = Color(0xFF06211C);
-  static const Color accent = Color(0xFFD9786B);
-  static const Color warm = Color(0xFFE8D6AE);
-  static const Color warmDeep = Color(0xFFCBAA76);
-  static const Color mint = Color(0xFFA9C8BA);
-  static const Color danger = Color(0xFFE06B5F);
-  static const Color text1 = Color(0xFFF2F5F3);
-  static const Color text2 = Color(0x9EF2F5F3);
-  static const Color text3 = Color(0x8CF2F5F3);
-  static const Color text4 = Color(0x42F2F5F3);
-  static const Color line = Color(0x14F2F5F3);
-  static const Color lineStrong = Color(0x24F2F5F3);
-  static const Color bubbleSurface = Color(0xFF13181B);
-  static const Color bubbleMine = Color(0xFF1A2226);
-  static const Color composerSurface = Color(0xE6090C0E);
+  // ---- 当前皮肤（可变）-----------------------------------------------
+  //
+  // 这些值以前是 const。改成可变是为了让「换皮肤」一次换掉全部 389 个
+  // 用到颜色的地方：切皮肤时 `applySkin()` 重新赋值，然后从根部重建。
+  // 代价：颜色不能再出现在 const 构造里（15 处，已逐处去掉 const）。
+  //
+  // 文字色和危险色不随皮肤变——可读性和"出错"的含义优先于好看。
+  static Color ink = MossColors.ink;
+  static Color surface = MossColors.surface;
+  static Color surfaceAlt = MossColors.surfaceAlt;
+  static Color surfaceHi = MossColors.surfaceHi;
+  static Color primary = MossColors.primary;
+  static Color primaryDeep = MossColors.primaryDeep;
+  static Color primaryInk = MossColors.primaryInk;
+  static Color accent = MossColors.accent;
+  static Color warm = MossColors.warm;
+  static Color warmDeep = MossColors.warmDeep;
+  static Color mint = MossColors.mint;
+  static const Color danger = MossColors.danger;
+  static const Color text1 = MossColors.text1;
+  static const Color text2 = MossColors.text2;
+  static const Color text3 = MossColors.text3;
+  static const Color text4 = MossColors.text4;
+  static Color line = MossColors.line;
+  static Color lineStrong = MossColors.lineStrong;
+  static Color bubbleSurface = MossColors.bubbleSurface;
+  static Color bubbleMine = MossColors.bubbleMine;
+  static Color composerSurface = MossColors.composerSurface;
+
+  /// 把当前皮肤的整体配色换掉。调用方负责触发重建。
+  static void applySkin(AppPalette p) {
+    ink = p.ink;
+    surface = p.surface;
+    surfaceAlt = p.surfaceAlt;
+    surfaceHi = p.surfaceHi;
+    primary = p.primary;
+    primaryDeep = p.primaryDeep;
+    primaryInk = p.primaryInk;
+    accent = p.accent;
+    warm = p.warm;
+    warmDeep = p.warmDeep;
+    mint = p.mint;
+    line = p.line;
+    lineStrong = p.lineStrong;
+    bubbleSurface = p.bubbleSurface;
+    bubbleMine = p.bubbleMine;
+    composerSurface = p.composerSurface;
+  }
+
+  /// 回到出厂配色（测试里用来清场）。
+  static void resetSkin() {
+    ink = MossColors.ink;
+    surface = MossColors.surface;
+    surfaceAlt = MossColors.surfaceAlt;
+    surfaceHi = MossColors.surfaceHi;
+    primary = MossColors.primary;
+    primaryDeep = MossColors.primaryDeep;
+    primaryInk = MossColors.primaryInk;
+    accent = MossColors.accent;
+    warm = MossColors.warm;
+    warmDeep = MossColors.warmDeep;
+    mint = MossColors.mint;
+    line = MossColors.line;
+    lineStrong = MossColors.lineStrong;
+    bubbleSurface = MossColors.bubbleSurface;
+    bubbleMine = MossColors.bubbleMine;
+    composerSurface = MossColors.composerSurface;
+  }
 
   final Color _ink;
   final Color _surface;
