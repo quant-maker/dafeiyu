@@ -1,14 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:video_player/video_player.dart';
 
 import '../ui/skin.dart';
-import '../ui/tokens.dart';
 
 /// Where the character currently is in her little life.
 enum SceneMood { idle, listening, thinking, speaking, away }
@@ -193,50 +191,9 @@ class _SceneStageState extends State<SceneStage> with TickerProviderStateMixin {
   }
 
   Widget _background() {
-    // 主人说封面顶到边了：整张背景缩 3%，四周留一线呼吸。
-    //
-    // 缩完露出来的那 3% 一定要自己画：外层如果不铺，露的是页面外面的底
-    // （手机上就是一圈白边，0.70 犯过）。这里铺两层——先深色打底，
-    // 再垫一张放大的模糊自己，看起来像画面溢出到边框，而不是少了一块。
-    final bool video = _available['room'] == true;
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        ColoredBox(color: AppPalette.ink),
-        if (!video) _backdropBlur(),
-        Transform.scale(scale: .97, child: _backgroundContent()),
-      ],
-    );
-  }
-
-  /// 边框底下那张模糊的底图（只跟静态图有关，视频不复制一份）。
-  Widget _backdropBlur() {
-    final Uint8List? bytes = widget.imageBytes;
-    final String? image = _roomImage;
-    final Widget child = bytes != null
-        ? Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            alignment: Alignment.center,
-            filterQuality: FilterQuality.low,
-          )
-        : image != null
-            ? Image.asset(
-                image,
-                fit: BoxFit.cover,
-                alignment: Alignment.center,
-                filterQuality: FilterQuality.low,
-              )
-            : const ColoredBox(color: Color(0xFF0B0E10));
-    return ClipRect(
-      child: Opacity(
-        opacity: .55,
-        child: ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: 26, sigmaY: 26, tileMode: TileMode.decal),
-          child: Transform.scale(scale: 1.12, child: child),
-        ),
-      ),
-    );
+    // 满铺。0.70 我把它缩了 3%，以为是"封面顶到边"——主人说的其实是
+    // 桌面图标那块圆角方块，App 里的背景本来就没让动。
+    return _backgroundContent();
   }
 
   Widget _backgroundContent() {

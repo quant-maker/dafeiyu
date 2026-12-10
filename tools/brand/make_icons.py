@@ -24,7 +24,11 @@ LEAF_OUT = (88, 158, 88)
 LEAF_IN = (150, 222, 132)
 LEAF_DEEP = (52, 100, 56)
 
-ART = 0.74          # 花盘占画布比例（留白）
+# 整盘缩 3%：外圈叶尖原来离圆角边太近，手机上看着挤。
+# 只动这里，形状、配色、数量都不变；左右各多出约 1.5% 的呼吸。
+INSET = 0.97
+
+ART = 0.74          # 中心那圈光的比例（跟随 INSET 一起缩）
 N_LEAVES = 118
 GOLDEN = math.radians(137.5)
 
@@ -77,7 +81,7 @@ def rosette(size=S):
     layer = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
     cx = cy = size / 2
-    R = size * 0.288
+    R = size * 0.288 * INSET
 
     # 从外向内画：外圈先落笔，内圈后叠上来，中心自然更亮
     order = list(range(N_LEAVES, 0, -1))
@@ -87,7 +91,7 @@ def rosette(size=S):
         x = cx + r * math.cos(a)
         y = cy + r * math.sin(a)
         t = i / N_LEAVES                                  # 1 = 最外圈
-        length = (size * 0.72) * 0.092 * (0.55 + 0.85 * t)
+        length = (size * 0.72) * 0.092 * (0.55 + 0.85 * t) * INSET
         width = length * 0.36
         # 颜色：外圈深一点、内圈亮一点
         mix = 0.25 + 0.75 * (1.0 - t)
@@ -97,7 +101,7 @@ def rosette(size=S):
     # 中心再压一层很淡的亮，像嫩芽刚冒头
     glow = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gr = size * ART * 0.10
+    gr = size * ART * INSET * 0.10
     gd.ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=LEAF_IN + (60,))
     glow = glow.filter(ImageFilter.GaussianBlur(size * 0.010))
     layer.alpha_composite(glow)

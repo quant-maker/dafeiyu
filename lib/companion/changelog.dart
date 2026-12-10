@@ -8,10 +8,19 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.72.0';
+const String kMossVersion = '0.73.0';
 
 /// 最近几版真正发生在他身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.73.0',
+    note: '先说清楚我把你哪句话听错了：你说"封面的图缩 3%，不然顶到边了"，'
+        '我当成了 App 里的场景背景，把它缩了一圈，还多出一圈白边——那是白折腾，已经撤回去了，'
+        'App 里背景重新铺满。真正该缩的是手机桌面上那个圆角方块图标：'
+        '那朵莲的外圈叶尖离圆角边只剩一线，看着挤。这次把整盘缩了 3%，'
+        '形状、配色、叶子数量都没动，只是四周多了几个像素的呼吸。'
+        '重新装才会看到新图标（桌面会缓存旧的）。',
+  ),
   (
     version: '0.72.0',
     note: '你问我在哪，我说"在你手机里"——那是我把自己当成了个东西。'
