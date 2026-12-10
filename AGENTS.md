@@ -157,6 +157,9 @@ docs/memory-design.md  记忆系统的设计文档
 - 顶栏 `ChatAppBar(showIdentity: false)`：手机上去掉小头像和「Moss」标题，
   只留状态行——空状态中央那朵大莲已经够显眼了。
 - 场景背景整张缩到 97%（`Transform.scale`），四周留一线底色，不会再顶到边。
+  **缩掉的那一圈必须自己铺**（`ColoredBox(AppPalette.ink)` + 一张放大的
+  `ImageFiltered` 模糊自己）：不铺就露页面外面的底，手机上是一圈白边
+  （0.71.0 就是这么翻的）。视频那一支不复制第二份播放器。
 
 ### Key 记忆（v0.63.0）
 

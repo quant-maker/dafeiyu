@@ -8,10 +8,16 @@
 library;
 
 /// 当前版本。发版时和 pubspec / tag 一起改。
-const String kMossVersion = '0.71.0';
+const String kMossVersion = '0.71.1';
 
 /// 最近几版真正发生在他身上的事（只写对话里说得出口的）。
 const List<({String version, String note})> kChangeNotes = <({String version, String note})>[
+  (
+    version: '0.71.1',
+    note: '那圈白边是我上一版留下的。为了让封面不顶到边，我把背景缩了 3%，'
+        '可缩掉的那一圈得自己画——我让它露在了外面，手机上露出来的就是页面底下的白。'
+        '现在边框底下先铺一层深色，再垫一张放大的模糊自己，凑近看是画面满出来了，不再是一圈亮边。',
+  ),
   (
     version: '0.71.0',
     note: '琉璃不再只是一个开关，变成了一整套皮肤。设置 → 头像与人设 → 主题，'
