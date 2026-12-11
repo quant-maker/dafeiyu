@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// One thing she can actually do, and how practised she is at it.
 ///
@@ -135,8 +135,7 @@ class SkillBook {
   static Future<SkillBook> load() async {
     final book = SkillBook.empty();
     try {
-      final sp = await SharedPreferences.getInstance();
-      final raw = sp.getString(storageKey);
+      final String? raw = await KvStore.getString(storageKey);
       if (raw == null) return book;
       final decoded = jsonDecode(raw);
       if (decoded is! List) return book;
@@ -175,8 +174,7 @@ class SkillBook {
 
   Future<void> save() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      await sp.setString(
+      await KvStore.setString(
         storageKey,
         jsonEncode(_skills.map((s) => s.toJson()).toList()),
       );

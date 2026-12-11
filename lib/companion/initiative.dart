@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// Why she might consider speaking up.
 ///
@@ -144,8 +145,7 @@ class SharedUrlStore {
 
   static Future<SharedUrlStore> load() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      final raw = sp.getString(key);
+      final String? raw = await KvStore.getString(key);
       if (raw != null) {
         final decoded = jsonDecode(raw);
         if (decoded is List) {
@@ -174,8 +174,7 @@ class SharedUrlStore {
       _urls.removeLast();
     }
     try {
-      final sp = await SharedPreferences.getInstance();
-      await sp.setString(key, jsonEncode(_urls));
+      await KvStore.setString(key, jsonEncode(_urls));
     } catch (_) {
       // Best-effort persistence; the in-memory list still de-duplicates.
     }

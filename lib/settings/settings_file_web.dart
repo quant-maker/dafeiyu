@@ -14,3 +14,6 @@ Future<SettingsWriteResult> writeSettingsJson(String json) =>
 /// Web 上没有目录可列，体检只说明这一件事。
 Future<List<String>> probeNamedJson(String name) async =>
     const <String>['Web 端没有文件系统：设置和历史都在浏览器 localStorage 里'];
+
+/// Web 上没有文件系统，记忆库走 drift 的 web 实现。
+Future<Object?> primaryStoreDir() async => null;

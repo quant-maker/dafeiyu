@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// The small daily budget behind proactive speech, persisted so a restart is
 /// not a reset.
@@ -94,8 +94,7 @@ class InitiativeBudget {
   static Future<InitiativeBudget> load({DateTime? now}) async {
     final DateTime at = now ?? DateTime.now();
     try {
-      final SharedPreferences sp = await SharedPreferences.getInstance();
-      final String? raw = sp.getString(key);
+      final String? raw = await KvStore.getString(key);
       if (raw == null) return _fresh(at);
       final dynamic decoded = jsonDecode(raw);
       if (decoded is! Map) return _fresh(at);
@@ -107,8 +106,7 @@ class InitiativeBudget {
 
   Future<void> save() async {
     try {
-      final SharedPreferences sp = await SharedPreferences.getInstance();
-      await sp.setString(key, jsonEncode(toJson()));
+      await KvStore.setString(key, jsonEncode(toJson()));
     } catch (_) {
       // Storage full or unavailable: the in-memory counters still hold for
       // this session, which is exactly the old behaviour.

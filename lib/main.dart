@@ -22,6 +22,7 @@ import 'companion/translate.dart';
 import 'companion/work_claim.dart';
 import 'settings/endpoint_memory.dart';
 import 'settings/settings_file.dart';
+import 'settings/store_health.dart';
 import 'companion/chat_queue.dart';
 import 'companion/design_kit.dart';
 import 'companion/figure_prompt.dart';
@@ -1647,6 +1648,12 @@ String _workFailReason = '';
       _bootMemoryOnce();
     }).catchError((Object e) {
       debugPrint('[moss] memory open FAILED: $e');
+      // 记忆库打不开=这次它记不住任何东西，必须上屏，不能只写日志。
+      if (!mounted) return;
+      setState(() {
+        _error = '记忆库没打开（$e）。这一轮它能聊，但记不住任何事——'
+            '去设置→会话→本机存到哪看看是哪一层没写进去。';
+      });
     });
     FootprintStore.load().then((items) {
       if (mounted) setState(() => _footprints = items);
@@ -8090,14 +8097,14 @@ $_saveDetail
   }
 
   /// 把「上次清空」留下的存档合并回当前对话（撤销提示条 10 秒后就摸不到了）。
-  /// 「对话存在哪」：把 ChatStore.diagnose() 的行原样摊开，带复制。
+  /// 「本机存到哪」：每一份数据落在哪、有没有、多大，外加系统存储通道通不通。
   Future<void> _showHistoryWhere() async {
-    final lines = await ChatStore.diagnose();
+    final lines = await localStoreHealth();
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('对话存在哪'),
+        title: const Text('本机存到哪'),
         content: SizedBox(
           width: 460,
           child: SingleChildScrollView(
@@ -9297,9 +9304,9 @@ $_saveDetail
                 _SettingsTile(
                   key: const ValueKey('settings-history-where'),
                   icon: Icons.folder_open,
-                  title: '对话存在哪',
-                  subtitle: '对话到底写进了哪个文件、prefs 里还剩几条——'
-                      '「重开就空」的时候先看这个',
+                  title: '本机存到哪',
+                  subtitle: '对话、历史会话、作品、记忆各自落在哪个文件、有多大，'
+                      '系统存储那条通道通不通——「重开就空了」先看这个',
                   onTap: _showHistoryWhere,
                 ),
               ],

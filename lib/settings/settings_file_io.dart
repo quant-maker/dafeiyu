@@ -123,6 +123,27 @@ String _safeTemp() {
   }
 }
 
+/// 给别的模块（记忆库这类）用的：第一层能写进去的目录。
+///
+/// 以前只有设置和历史走这条路，记忆库还在用 `path_provider`——
+/// 插件通道一断，记忆库压根打不开，而且只 `debugPrint` 一句，
+/// 主人在界面上看到的就是"什么都不记得"。
+Future<Directory?> primaryStoreDir() async {
+  for (final Directory dir in _candidates()) {
+    try {
+      if (!await dir.exists()) await dir.create(recursive: true);
+      // 真写一个小文件探一下：能建目录不等于写得进去。
+      final File probe = File('${dir.path}${Platform.pathSeparator}.probe');
+      await probe.writeAsString('ok', flush: true);
+      await probe.delete();
+      return dir;
+    } catch (_) {
+      continue;
+    }
+  }
+  return null;
+}
+
 /// 读一个具名 JSON 文件：按同样的目录顺序试一遍，第一个能读到的算数。
 ///
 /// 对话历史也走这条路（0.77）：它以前只存在 SharedPreferences 里，

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// 他读过的一条东西：标题、真地址、摘要（或正文开头）、当时搜的什么、什么时候。
 class SourceNote {
@@ -75,8 +75,7 @@ class SourceLog {
 
   static Future<SourceLog> load() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      final raw = sp.getString(key);
+      final String? raw = await KvStore.getString(key);
       if (raw != null) {
         final decoded = jsonDecode(raw);
         if (decoded is List) {
@@ -172,8 +171,7 @@ class SourceLog {
 
   Future<void> _persist() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      await sp.setString(
+      await KvStore.setString(
         key,
         jsonEncode(_items.map((e) => e.toJson()).toList()),
       );

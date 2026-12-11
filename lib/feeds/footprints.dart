@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// One highlight she chose to keep: the memorable part of a day, written in
 /// her own voice. Browsing the feed is like scrolling her Moments.
@@ -77,8 +77,7 @@ class FootprintStore {
   static const maxEntries = 500;
 
   static Future<List<Footprint>> load() async {
-    final sp = await SharedPreferences.getInstance();
-    final raw = sp.getString(_k);
+    final String? raw = await KvStore.getString(_k);
     if (raw == null) return [];
     try {
       return (jsonDecode(raw) as List)
@@ -91,8 +90,7 @@ class FootprintStore {
   }
 
   static Future<void> save(List<Footprint> items) async {
-    final sp = await SharedPreferences.getInstance();
     final keep = items.length > maxEntries ? items.sublist(0, maxEntries) : items;
-    await sp.setString(_k, jsonEncode(keep.map((e) => e.toJson()).toList()));
+    await KvStore.setString(_k, jsonEncode(keep.map((e) => e.toJson()).toList()));
   }
 }

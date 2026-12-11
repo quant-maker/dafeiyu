@@ -5,7 +5,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 import 'probe_cache.dart';
 
@@ -14,8 +14,7 @@ class PrefsProbeStore implements ProbeStore {
 
   @override
   Future<Map<String, dynamic>> read() async {
-    final sp = await SharedPreferences.getInstance();
-    final raw = sp.getString(_k);
+    final raw = await KvStore.getString(_k);
     if (raw == null || raw.isEmpty) return <String, dynamic>{};
     try {
       final decoded = jsonDecode(raw);
@@ -30,7 +29,6 @@ class PrefsProbeStore implements ProbeStore {
 
   @override
   Future<void> write(Map<String, dynamic> data) async {
-    final sp = await SharedPreferences.getInstance();
-    await sp.setString(_k, jsonEncode(data));
+    await KvStore.setString(_k, jsonEncode(data));
   }
 }

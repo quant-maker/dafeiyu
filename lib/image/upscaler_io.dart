@@ -5,8 +5,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
-import 'package:path_provider/path_provider.dart';
 
+import '../settings/model_dirs_io.dart';
 import 'upscale_plan.dart';
 
 /// 超分时的失败：消息直接给用户看。
@@ -31,12 +31,7 @@ class UpscaleModel {
   static const String inputName = 'image';
   static const String outputName = 'upscaled_image';
 
-  static Future<Directory> _dir() async {
-    final base = await getApplicationSupportDirectory();
-    final d = Directory('${base.path}/upscale');
-    if (!await d.exists()) await d.create(recursive: true);
-    return d;
-  }
+  static Future<Directory> _dir() => modelDir('upscale');
 
   static Future<String> path() async => '${(await _dir()).path}/$fileName';
 

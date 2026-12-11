@@ -4,26 +4,19 @@
 /// 而且条目少（最多几十条），不值得为它改库结构、重跑 build_runner。
 library;
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 import 'schedule.dart';
 
 const String kScheduleKey = 'moss.schedules.v1';
 
 class ScheduleStore {
-  ScheduleStore({SharedPreferences? prefs}) : _prefs = prefs;
+  const ScheduleStore();
 
-  SharedPreferences? _prefs;
-
-  Future<SharedPreferences> _open() async => _prefs ??= await SharedPreferences.getInstance();
-
-  Future<List<ScheduleItem>> load() async {
-    final SharedPreferences prefs = await _open();
-    return ScheduleItem.decodeList(prefs.getString(kScheduleKey) ?? '');
-  }
+  Future<List<ScheduleItem>> load() async =>
+      ScheduleItem.decodeList(await KvStore.getString(kScheduleKey) ?? '');
 
   Future<void> save(List<ScheduleItem> items) async {
-    final SharedPreferences prefs = await _open();
-    await prefs.setString(kScheduleKey, ScheduleItem.encodeList(items));
+    await KvStore.setString(kScheduleKey, ScheduleItem.encodeList(items));
   }
 }

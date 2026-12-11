@@ -13,9 +13,9 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
+import '../settings/model_dirs_io.dart';
 import 'hosts.dart';
 import 'kokoro_manifest.dart';
 import 'tts_engine.dart';
@@ -48,10 +48,7 @@ class LocalTtsImpl {
 
   static Future<LocalTtsImpl> create({String model = kTtsModelKokoro}) async {
     final String kind = normalizeTtsModel(model);
-    final base = await getApplicationSupportDirectory();
-    final dir = Directory('${base.path}/tts_$kind');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    return LocalTtsImpl._(dir, kind);
+    return LocalTtsImpl._(await modelDir('tts_$kind'), kind);
   }
 
   /// ZipVoice 要的声码器，单独发在 vocoder-models 那个 release 里。

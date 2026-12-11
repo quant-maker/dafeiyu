@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
+import '../settings/model_dirs_io.dart';
 
 /// 把导出的 JSON 写到应用文档目录，返回文件路径。
 ///
@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 /// 方便他拷出去。失败返回 null（调用方自己决定怎么提示）。
 Future<String?> saveMemoryExport(String json, {String? name}) async {
   try {
-    final Directory dir = await getApplicationDocumentsDirectory();
+    final Directory dir = await modelDir('export');
     final DateTime now = DateTime.now();
     final String base = name ?? _stamp(now);
     final File file = File('${dir.path}/$base.json');

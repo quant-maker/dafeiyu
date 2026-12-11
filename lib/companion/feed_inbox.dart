@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// One headline pulled from a feed, waiting to be turned into a share.
 class FeedItem {
@@ -65,8 +66,7 @@ class FeedInbox {
 
   static Future<FeedInbox> load() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      final raw = sp.getString(key);
+      final String? raw = await KvStore.getString(key);
       if (raw != null) {
         final decoded = jsonDecode(raw);
         if (decoded is List) {
@@ -135,8 +135,7 @@ class FeedInbox {
 
   Future<void> _persist() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      await sp.setString(
+      await KvStore.setString(
         key,
         jsonEncode(_items.map((e) => e.toJson()).toList()),
       );

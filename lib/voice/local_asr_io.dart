@@ -5,9 +5,9 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
+import '../settings/model_dirs_io.dart';
 import 'hosts.dart';
 
 class LocalAsrImpl {
@@ -46,10 +46,7 @@ class LocalAsrImpl {
       _fileSizes[kind]!.values.fold<int>(0, (int a, int b) => a + b);
 
   static Future<LocalAsrImpl> create({String kind = 'dolphin'}) async {
-    final base = await getApplicationSupportDirectory();
-    final dir = Directory('${base.path}/asr_$kind');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    return LocalAsrImpl._(dir, kind);
+    return LocalAsrImpl._(await modelDir('asr_$kind'), kind);
   }
 
   File get _model => File('${_dir.path}/model.int8.onnx');

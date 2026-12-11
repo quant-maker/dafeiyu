@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 import 'share_policy.dart';
 
@@ -325,8 +325,7 @@ class HeartbeatState {
 
   static Future<HeartbeatState> load() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      final raw = sp.getString(key);
+      final String? raw = await KvStore.getString(key);
       if (raw == null) return HeartbeatState();
       final decoded = jsonDecode(raw);
       if (decoded is Map) {
@@ -340,8 +339,7 @@ class HeartbeatState {
 
   Future<void> save() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      await sp.setString(key, jsonEncode(toJson()));
+      await KvStore.setString(key, jsonEncode(toJson()));
     } catch (_) {
       // Best effort: the in-memory state still drives this session.
     }

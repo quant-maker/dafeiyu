@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// How much "精神口粮" she has actually eaten.
 ///
@@ -125,8 +125,7 @@ class UsageMeter {
 
   static Future<UsageMeter> load() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      final raw = sp.getString(storageKey);
+      final String? raw = await KvStore.getString(storageKey);
       if (raw == null) return UsageMeter();
       return UsageMeter.fromJson(jsonDecode(raw));
     } catch (_) {
@@ -136,8 +135,7 @@ class UsageMeter {
 
   Future<void> save() async {
     try {
-      final sp = await SharedPreferences.getInstance();
-      await sp.setString(storageKey, jsonEncode(toJson()));
+      await KvStore.setString(storageKey, jsonEncode(toJson()));
     } catch (_) {
       // Best effort: the in-memory numbers still answer this session.
     }

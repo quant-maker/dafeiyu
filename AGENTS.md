@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 660 个用例，约 70 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 666 个用例，约 70 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -187,6 +187,30 @@ docs/memory-design.md  记忆系统的设计文档
 - `load()`：文件优先，文件空/不存在才回 prefs，读到就搬进文件（老用户迁移）。
 - 设置页「会话」区两个入口：「找回上一段对话」（`settings-restore-chat`，
   把上次「存档并清空」的那段合并回来）和「对话存在哪」（`settings-history-where`）。
+
+### 本机存储统一规矩（v0.79.0）
+
+主人原话：「你别我问一个你修一个啊，全部看看有没有一起修的啊」。
+根子是同一个：**任何只走插件通道的持久化，在他手机上都会静默失败**。
+已经栽过四次（设置 0.74、对话 0.77、作品 0.78.1、记忆库 0.79），所以定了规矩：
+
+- **要活过重启的数据，一律 `KvStore`**（`lib/settings/kv_store.dart`）：
+  文件 `kv/<key>.json` 为主，prefs 每次也写一份；读先文件、其次 prefs，
+  读到 prefs 里的老值就顺手迁进文件。**别再自己 `SharedPreferences.getInstance()`。**
+- 目录一律 `primaryStoreDir()`（`settings_file_io.dart`）：
+  不经过任何插件，安卓靠 `/proc/self/cmdline` 认包名。
+  模型/缓存这类大文件用 `modelDir(sub)`（`settings/model_dirs_io.dart`）：
+  老位置已有东西就继续用（别让人重下 200 MB），否则落到同一个私有目录。
+- 已迁到 KvStore 的：日程、探测结论、分享过的链接、收件箱、足迹、画墙、
+  技能账本、用量、来源留档、心跳、预算、记忆档案。
+- 已从 `path_provider` 解绑的：记忆库（`moss_memory.sqlite`，老位置的库会复制过来）、
+  超分模型、ASR/TTS 模型、记忆导出、存视频的临时文件。
+- **失败必须上屏**：记忆库打不开时聊天页会显示原因；
+  设置 → 会话 → 「本机存到哪」（`settings-history-where`）调
+  `localStoreHealth()`（`lib/settings/store_health.dart`），
+  列每份数据在哪个目录、多大，以及 prefs 通道通不通。
+  **"他说某块丢了"先让他看这张单子，别再靠猜。**
+- 新增一个会落盘的功能时，同时加一句体检单条目（`_files` 里加一行）。
 
 ### 作品存哪（v0.78.1）
 

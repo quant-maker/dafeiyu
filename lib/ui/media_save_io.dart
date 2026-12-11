@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../settings/model_dirs_io.dart';
 import 'media_ext.dart';
 
 import 'dart:io';
@@ -26,7 +27,7 @@ Future<String?> saveMediaBytes(
       if (!granted) throw StateError('没有相册权限');
     }
     if (isVideoExt(kind)) {
-      final dir = await getTemporaryDirectory();
+      final dir = await modelDir('share-tmp');
       final File tmp = File('${dir.path}/$name');
       await tmp.writeAsBytes(bytes, flush: true);
       await Gal.putVideo(tmp.path);
@@ -44,7 +45,7 @@ Future<String?> saveMediaBytes(
   } catch (_) {
     target = null;
   }
-  target ??= await getApplicationDocumentsDirectory();
+  target ??= await modelDir('downloads');
   final File file = File('${target.path}/$name');
   await file.writeAsBytes(bytes, flush: true);
   return '已保存：${file.path}';

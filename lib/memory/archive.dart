@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// One compressed slice of the past: a paragraph plus its embedding.
 class ArchiveEntry {
@@ -35,8 +35,7 @@ class Archive {
   final List<ArchiveEntry> entries = [];
 
   static Future<Archive> load() async {
-    final sp = await SharedPreferences.getInstance();
-    final raw = sp.getString(_k);
+    final String? raw = await KvStore.getString(_k);
     final a = Archive();
     if (raw == null) return a;
     try {
@@ -48,11 +47,10 @@ class Archive {
   }
 
   Future<void> save() async {
-    final sp = await SharedPreferences.getInstance();
     while (entries.length > _maxEntries) {
       entries.removeAt(0);
     }
-    await sp.setString(_k, jsonEncode(entries.map((e) => e.toJson()).toList()));
+    await KvStore.setString(_k, jsonEncode(entries.map((e) => e.toJson()).toList()));
   }
 
   Future<void> add(ArchiveEntry entry) async {

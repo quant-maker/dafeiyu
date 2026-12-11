@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:shared_preferences/shared_preferences.dart';
+import '../settings/kv_store.dart';
 
 /// One generated picture she made, kept only on this device.
 ///
@@ -109,9 +109,8 @@ class ArtStore {
   }
 
   static Future<ArtStore> load() async {
-    final SharedPreferences sp = await SharedPreferences.getInstance();
     final ArtStore store = ArtStore();
-    final String? raw = sp.getString(key);
+    final String? raw = await KvStore.getString(key);
     if (raw != null) {
       try {
         final dynamic decoded = jsonDecode(raw);
@@ -184,9 +183,8 @@ class ArtStore {
   /// Persist the wall. On a quota failure, drop the oldest half and retry once.
   /// If the retry also fails the error is rethrown.
   Future<void> save() async {
-    final SharedPreferences sp = await SharedPreferences.getInstance();
     try {
-      await sp.setString(key, _encode());
+      await KvStore.setString(key, _encode());
     } catch (_) {
       final int keep = items.length ~/ 2;
       if (keep <= 0) {
@@ -194,7 +192,7 @@ class ArtStore {
       } else {
         items.removeRange(keep, items.length);
       }
-      await sp.setString(key, _encode());
+      await KvStore.setString(key, _encode());
     }
   }
 }
