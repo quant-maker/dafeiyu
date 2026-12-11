@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 655 个用例，约 70 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 660 个用例，约 70 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -187,6 +187,23 @@ docs/memory-design.md  记忆系统的设计文档
 - `load()`：文件优先，文件空/不存在才回 prefs，读到就搬进文件（老用户迁移）。
 - 设置页「会话」区两个入口：「找回上一段对话」（`settings-restore-chat`，
   把上次「存档并清空」的那段合并回来）和「对话存在哪」（`settings-history-where`）。
+
+### 作品存哪（v0.78.1）
+
+- 主人 12-11：「手机上他的作品一个都打不开，内置的也打不开」。
+  根因：`GameStore` 只写 `SharedPreferences`——和设置（0.74）、对话（0.77）同一个病。
+  那条通道一断，`GamesPage._load()` 里 `list()` 直接抛，`_loading` 永远是 true，
+  页面无限转圈，**内置作品也跟着列不出来**。
+- 现在和设置/对话同一套：文件是主（`games/index.json` + `games/<id>.html`），
+  prefs 每次也写一份。正文在文件里是"JSON 包一层"（`jsonEncode`，换行引号都不丢），
+  prefs 里存原文——所以 `_put` 有 `prefsValue` 这个参数，别把两边写成一样。
+- `list()` / `_metas()` **不许抛**：索引坏了当空列表，页面至少能显示内置作品。
+- 老数据迁移：`_metas()` 一旦从 prefs 读到索引，就把索引和每件正文都搬进文件。
+- 注入缝：`GameStore.reader` / `writer`（默认真实文件层），
+  `test/game_store_file_test.dart` 用内存 map 测「prefs 全空也能打开」。
+- `GamesPage` 读失败会在列表顶部写原因（不是转圈）；`GameFrame` 建不起
+  `WebViewController` 时渲染 `_GameFrameError`，把原因和 asset 路径写出来——
+  **两个页面都不许"白屏/转圈/闪退"了事**。
 
 ### 历史会话：能翻回以前那几段（v0.78）
 

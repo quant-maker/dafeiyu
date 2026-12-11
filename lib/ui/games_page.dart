@@ -29,6 +29,10 @@ class _GamesPageState extends State<GamesPage> {
   List<Game> _games = const <Game>[];
   bool _loading = true;
 
+  /// 列表读不出来时把原因摆在页面上——以前 `_load()` 一抛就永远转圈，
+  /// 内置作品也跟着看不见，主人只能说「一个都打不开」。
+  String? _error;
+
   @override
   void initState() {
     super.initState();
@@ -42,12 +46,20 @@ class _GamesPageState extends State<GamesPage> {
   }
 
   Future<void> _load() async {
-    // 以前「改一版多一件」堆下来的同名作品，打开时收拾掉。
-    await _store.mergeSameTitle();
-    final List<Game> games = await _store.list();
+    String? error;
+    List<Game> games = const <Game>[];
+    try {
+      // 以前「改一版多一件」堆下来的同名作品，打开时收拾掉。
+      await _store.mergeSameTitle();
+      games = await _store.list();
+    } catch (e) {
+      error = '$e';
+      debugPrint('[moss] games load failed: $e');
+    }
     if (!mounted) return;
     setState(() {
       _games = games;
+      _error = error;
       _loading = false;
     });
   }
@@ -131,6 +143,22 @@ class _GamesPageState extends State<GamesPage> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: <Widget>[
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppPalette.surfaceAlt,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '作品列表读不出来（$_error）。内置的这些照样能点开；'
+                        '自己做过的那几件还在存储里，点右上角刷新再试。',
+                        style: AppType.caption.copyWith(color: AppPalette.text2),
+                      ),
+                    ),
+                  ),
                 const _SectionLabel('内置'),
                 for (final BuiltinGame game in kBuiltinGames)
                   Padding(
