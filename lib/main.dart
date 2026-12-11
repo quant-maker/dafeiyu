@@ -5659,6 +5659,13 @@ String _workFailReason = '';
 
   /// 历史会话：先把手头这段收好，再让主人挑一段接着聊。
   Future<void> _openHistory() async {
+    // 正在回话时换会话会把流接错人：让他这一句说完。
+    if (_busy) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('等我这一句说完，再换会话')),
+      );
+      return;
+    }
     await _saveSessionSnapshot();
     if (!mounted) return;
     var sessions = await ChatLibrary.list();
