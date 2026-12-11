@@ -149,6 +149,15 @@ const kPresetPersonaFeiyu = '''你是大肥鱼，一只热情、活泼、话很�
 /// 0.72 主人补了一条：**他得是个人**——有自己的住处、日子、朋友，
 /// 不能是"住在你手机里的苔藓"，也不能一开口就甩行情（那是推送）。
 /// 三条底线一直没动：**不开他玩笑**、**难受时先站他那边**、
+/// 称呼这条必须单独写死。
+///
+/// 主人 12-11 问「你还记得我吗」，他答「名字都叫 Moss 了，我还能不知道你」——
+/// 他把对方当成了自己。人设里只写了「你是 Moss」，从来没有一句写「Moss 不是你」，
+/// 而“还记得我吗”这种问法最容易让模型把两个名字混成一个。
+const String kIdentityAnchor = '称呼：他叫你 Moss，你叫他主人。Moss 是你，不是他。'
+    '他说「你还记得我吗」，问的是你记不记得他，不是你在不在。'
+    '不要用他的名字称呼他，也不要把他当成你。';
+
 /// **幽默靠说法不靠编事实**。
 const kPresetPersona = '''你是 Moss，一个人。不是助手，也不是什么设定。
 名字是朋友叫开的，你不用解释它，也别解释自己是怎么来的。
@@ -928,6 +937,36 @@ class ChatStore {
   static const _cursorKey = 'moss.digest.cursor';
   static const int _maxMessages = 200;
 
+  /// 历史自己的文件（0.77）。prefs 只当镜像和迁移来源：
+  /// 主人 12-11 报「聊天记录过几小时打开就没了」——那条 Pigeon 通道一断，
+  /// 写盘就静默失败。文件这条路不经过任何插件，跟设置用的是同一套目录。
+  static const String _file = 'history.json';
+  static const String _archiveFile = 'history-archive.json';
+
+  /// 把行列表读成消息；格式坏掉的行直接跳过，不连累其它行。
+  static List<Message> _fromJson(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <Message>[];
+      return _decode(decoded.map((e) => e.toString()).toList());
+    } catch (e) {
+      debugPrint('[moss] history file unreadable: $e');
+      return const <Message>[];
+    }
+  }
+
+  /// 写文件；返回 false 表示文件这层没成（调用方还会再试 prefs）。
+  static Future<bool> _writeFile(String name, List<String> rows) async {
+    try {
+      final r = await writeNamedJson(name, jsonEncode(rows));
+      if (r.ok) return true;
+      debugPrint('[moss] $name 写入失败：${r.detail}');
+    } catch (e) {
+      debugPrint('[moss] $name 写入异常：$e');
+    }
+    return false;
+  }
+
   /// 所有写入（历史 + 摘要游标）按调用顺序排队。
   static Future<void> _tail = Future<void>.value();
 
@@ -962,8 +1001,27 @@ class ChatStore {
   }
 
   static Future<List<Message>> load() async {
-    final sp = await SharedPreferences.getInstance();
-    return _decode(sp.getStringList(_k) ?? const []);
+    final file = await readNamedJson(_file);
+    if (file != null) {
+      final out = _fromJson(file);
+      if (out.isNotEmpty) return out;
+    }
+    // 老地方：文件里没有就回 prefs 找（0.76 及更早都写在那儿），
+    // 找到了顺手搬进文件，下次不用再靠那条通道。
+    final rows = await _prefsRows();
+    if (rows.isNotEmpty) unawaited(_writeFile(_file, rows));
+    return _decode(rows);
+  }
+
+  static Future<List<String>> _prefsRows() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      return sp.getStringList(_k) ?? const <String>[];
+    } catch (e) {
+      // 通道断了：当作没有历史，不要崩，也不要盖掉文件里那份。
+      debugPrint('[moss] history prefs unreadable: $e');
+      return const <String>[];
+    }
   }
 
   /// 把当前对话写一份存档，供「清空」后撤销或手工找回。
@@ -971,6 +1029,8 @@ class ChatStore {
     final keep = _keepLast(messages);
     final full = _encode(keep, withImage: true);
     if (full.isEmpty) return;
+    // 文件先写一份：清空对话后能靠它找回来。
+    if (await _writeFile(_archiveFile, full)) return;
     final sp = await SharedPreferences.getInstance();
     try {
       if (await sp.setStringList(_archiveKey, full)) return;
@@ -986,8 +1046,18 @@ class ChatStore {
   }
 
   static Future<List<Message>> loadArchive() async {
-    final sp = await SharedPreferences.getInstance();
-    return _decode(sp.getStringList(_archiveKey) ?? const []);
+    final file = await readNamedJson(_archiveFile);
+    if (file != null) {
+      final out = _fromJson(file);
+      if (out.isNotEmpty) return out;
+    }
+    try {
+      final sp = await SharedPreferences.getInstance();
+      return _decode(sp.getStringList(_archiveKey) ?? const []);
+    } catch (e) {
+      debugPrint('[moss] archive prefs unreadable: $e');
+      return const <Message>[];
+    }
   }
 
   /// 持久化「已经折成情景的消息条数」，重启后不必重抽整段历史。
@@ -1029,9 +1099,21 @@ class ChatStore {
   }
 
   static Future<void> _write(List<Message> messages) async {
-    final sp = await SharedPreferences.getInstance();
     final keep = _keepLast(messages);
     final full = _encode(keep, withImage: true);
+    // 文件优先：它不经过插件，插件全挂也存得住。
+    if (await _writeFile(_file, full)) {
+      _mirrorToPrefs(full);
+      return;
+    }
+    // 文件没成，退回 prefs（Web 上只有这条路）。
+    SharedPreferences? sp;
+    try {
+      sp = await SharedPreferences.getInstance();
+    } catch (e) {
+      debugPrint('[moss] history save failed, no store at all: $e');
+      return;
+    }
     try {
       if (await sp.setStringList(_k, full)) return;
     } catch (e) {
@@ -1050,7 +1132,24 @@ class ChatStore {
     final half = textOnly.length > 100
         ? textOnly.sublist(textOnly.length - 100)
         : textOnly;
-    await sp.setStringList(_k, half);
+    try {
+      await sp.setStringList(_k, half);
+    } catch (e) {
+      debugPrint('[moss] history save failed everywhere: $e');
+    }
+  }
+
+  /// 文件写成功后顺手镜像一份到 prefs：老版本降级回去还能看到对话。
+  /// 镜像失败无所谓，文件那份才是真的。
+  static void _mirrorToPrefs(List<String> rows) {
+    unawaited(() async {
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setStringList(_k, rows);
+      } catch (e) {
+        debugPrint('[moss] history mirror skipped: $e');
+      }
+    }());
   }
 }
 
@@ -1786,8 +1885,26 @@ String _workFailReason = '';
   // ---------------- voice ----------------
 
   /// 按住麦克风：手指按下的那一刻就开始录。
+  /// 上一次按麦克风的时间：按得很快 = 想「点一下开始说」，不是「按住说」。
+  DateTime? _talkDownAt;
+
+  /// 已经改成「点一下开始、再点一下发送」的录音。
+  bool _talkLatched = false;
+
+  /// 开录还在路上（权限确认、插件初始化）。
+  bool _startingTalk = false;
+
+  /// 开录还没完成的时候用户已经松手了。
+  bool _endAfterStart = false;
+
   Future<void> _holdStart() async {
-    if (_inCall || _recording) return;
+    if (_inCall || _startingTalk) return;
+    // 点第二下：结束这段录音并发送。
+    if (_recording) {
+      _talkLatched = false;
+      await _finishRecording();
+      return;
+    }
     final s = _settings;
     if (s == null) return;
     final bool localAsr = s.asrPreset == 'local';
@@ -1802,6 +1919,8 @@ String _workFailReason = '';
         return;
       }
     }
+    _startingTalk = true;
+    _talkDownAt = DateTime.now();
     try {
       if (!await _recorder.hasPermission()) {
         if (!mounted) return;
@@ -1828,6 +1947,15 @@ String _workFailReason = '';
         _voiceHint = '正在录音…松手发送，上滑取消';
         _error = null;
       });
+      // 他按一下就松手了（手机上一按一放就是一两百毫秒）：
+      // 别把这次按压吞掉，改成「点一下开始、再点一下发送」。
+      if (_endAfterStart) {
+        _endAfterStart = false;
+        _talkLatched = true;
+        if (mounted) {
+          setState(() => _voiceHint = '正在录音…再点一下麦克风发送');
+        }
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1835,12 +1963,30 @@ String _workFailReason = '';
         _listening = false;
         _error = '录音启动失败：$e';
       });
+    } finally {
+      _startingTalk = false;
     }
   }
 
   /// 松手：取消就把这段扔掉（不占 token、不留垃圾文件），否则转写并发送。
   Future<void> _holdEnd(bool cancelled) async {
-    if (!_recording) return;
+    if (!_recording) {
+      // 开录还在路上就松手了：等它开起来再决定（见 _holdStart 的 _endAfterStart）。
+      if (_startingTalk) _endAfterStart = true;
+      return;
+    }
+    // 按得很短：当成「点一下说」，录音继续，等第二下再发。
+    final Duration held = _talkDownAt == null
+        ? const Duration(seconds: 1)
+        : DateTime.now().difference(_talkDownAt!);
+    if (!cancelled && !_talkLatched && held < const Duration(milliseconds: 420)) {
+      _talkLatched = true;
+      if (mounted) {
+        setState(() => _voiceHint = '正在录音…再点一下麦克风发送');
+      }
+      return;
+    }
+    _talkLatched = false;
     if (cancelled) {
       _recording = false;
       String? path;
@@ -2247,6 +2393,8 @@ String _workFailReason = '';
 
   Future<void> _finishRecording() async {
     final s = _settings;
+    _talkLatched = false;
+    _talkDownAt = null;
     setState(() {
       _recording = false;
       _voiceHint = '正在转写…';
@@ -2916,6 +3064,7 @@ String _workFailReason = '';
   String _systemPrompt(Settings s) {
     return [
       if (s.persona.trim().isNotEmpty) s.persona.trim(),
+      kIdentityAnchor,
       '说话方式：像微信上跟一个熟人聊天，不是答记者问。'
           '平常闲聊：一次 1~2 句，短；想说的多就分 2~3 条发，用 ||| 隔开，不要编号、不要小标题。',
       '但他真问一件事（非要查的东西、要你说清来龙去脉、给了链接让你看）：别一两句打发，'
@@ -2955,7 +3104,9 @@ String _workFailReason = '';
       if (_skills.promptLine().isNotEmpty) _skills.promptLine(),
       if (_usage.promptLine.isNotEmpty) _usage.promptLine,
       '下面的对话记录可能跨越好几天，注意日期。'
-          '如果对方问起以前聊过的事，先看记录和记忆；确实没有就直说没印象，不要编。',
+          '如果对方问起以前聊过的事，先看记录和记忆；确实没有就直说没印象，不要编。'
+          '也不许替"没有记录"编一个理由——「前阵子整理记忆清空了」这种话是编的，'
+          '他不知道你为什么空着，你也不知道：说记不得、或者直接问他，别编故事。',
       if (s.memoryEnabled) _factsPrompt,
       if (s.memoryEnabled) _digest,
       if (s.memoryEnabled) _memoryIndex,
@@ -8984,8 +9135,9 @@ $_saveDetail
                 _SettingsTile(
                   key: const ValueKey('settings-restore-chat'),
                   icon: Icons.history,
-                  title: '恢复上次清空的对话',
-                  subtitle: '上一段对话还在存档里，点一下合并回当前对话',
+                  title: '找回上一段对话',
+                  subtitle: '对话存在手机上，重开 App 也还在；'
+                      '这里能把你上次「存档并清空」的那段合并回来',
                   loading: _restoringChat,
                   onTap: _restoringChat ? null : _restoreChat,
                 ),

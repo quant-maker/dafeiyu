@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 639 个用例，约 70 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 642 个用例，约 70 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -160,6 +160,42 @@ docs/memory-design.md  记忆系统的设计文档
 - **存不住也必须能用**：`_openSettings` 退出时用页面带回来的那份 Settings
   （不再是"一律回盘上读"）；只有系统返回手势（没带结果）才 `Settings.load()`。
   0.74 在 `await s.save()` 抛异常后直接放弃，主人改完等于白改。
+
+### 对话历史存哪（v0.77）
+
+- 主人 12-11：「聊天记录过几小时打开就没了，也没地方找到历史对话」。
+  原因和 0.74 的设置一样——`ChatStore` 只写 `SharedPreferences`，
+  那条 Pigeon 通道一断就**静默失败**（`debugPrint` 之后当作写成了）。
+- 现在历史写文件：`history.json` / `history-archive.json`，
+  走 `readNamedJson` / `writeNamedJson`（`lib/settings/settings_file_io.dart`，
+  和设置同一套目录：安卓私有数据目录 → 缓存目录 → 桌面兜底；不经过任何插件）。
+  prefs 降级成**镜像**：文件写成功顺手镜像一份，失败就算了。
+- `load()`：文件优先；文件空/不存在才回 prefs 找，找到就搬进文件。
+  这样 0.76 及更早的用户升级上来，第一次打开就把老记录接过来。
+- 文件层在 `flutter test` 里整层短路（`FLUTTER_TEST`）→ 测试仍旧走 prefs mock，
+  所以给历史加断言还是用 `SharedPreferences.setMockInitialValues({})` 那套。
+- 设置页「会话」区的入口叫「找回上一段对话」（`settings-restore-chat`），
+  点一下把上次「存档并清空」的那段合并回来。
+
+### 称呼：Moss 不是主人（v0.77）
+
+- 主人问「你还记得我吗」，他答「名字都叫 Moss 了」——把对方当成了自己。
+  人设里只写了「你是 Moss」，没有一句写「Moss 不是你」。
+- 现在 `main.dart` 里 `kIdentityAnchor` 是**常量**，由 `_systemPrompt` 拼进去，
+  `test/identity_test.dart` 盯着它。改称呼规则改这里，别只改人设。
+- 也别替"没有记录"编理由：`「前阵子整理记忆清空了」` 这种话是编的，
+  system prompt 里已经明说「说记不得、或者问他，别编故事」。
+
+### 麦克风：按住说 + 点一下说（v0.77）
+
+- 以前只认「按住说」：按下去的瞬间开始录，松手发送。手机上点一下
+  （一两百毫秒）时录音还在启动，`_holdEnd` 看到 `_recording == false` 直接
+  `return`——**什么都没发生**，也没有任何提示，主人以为坏了。
+- 现在两条路都行：按住就松手发送；按得很快（< 420ms）就当成「点一下开始说」，
+  录音继续，提示条写「正在录音…再点一下麦克风发送」，第二下发送。
+  开录还在路上就松手时用 `_endAfterStart` 记一笔，开起来之后立刻切到"点一下说"。
+- 测试里别再用 `find.byTooltip('按住说话')`——文案里多了「也可以点一下」。
+  用 `find.byIcon(Icons.mic_none)`。
 
 ### 设置保存（v0.70.0 起有两条路）
 

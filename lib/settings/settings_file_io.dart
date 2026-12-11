@@ -48,12 +48,15 @@ List<Directory> _candidates() {
   return out;
 }
 
-/// 读的时候按同样的顺序试一遍，第一个能读到的算数。
-Future<String?> readSettingsJson() async {
+/// 读一个具名 JSON 文件：按同样的目录顺序试一遍，第一个能读到的算数。
+///
+/// 对话历史也走这条路（0.77）：它以前只存在 SharedPreferences 里，
+/// 那条通道一断，过几小时打开就是空对话。
+Future<String?> readNamedJson(String name) async {
   if (_inTest) return null;
   for (final Directory dir in _candidates()) {
     try {
-      final File f = File('${dir.path}${Platform.pathSeparator}$_fileName');
+      final File f = File('${dir.path}${Platform.pathSeparator}$name');
       if (!await f.exists()) continue;
       final String raw = await f.readAsString();
       if (raw.trim().isNotEmpty) return raw;
@@ -64,8 +67,11 @@ Future<String?> readSettingsJson() async {
   return null;
 }
 
-/// 先写临时文件再改名：写到一半被杀掉也不会留下半截 JSON。
-Future<SettingsWriteResult> writeSettingsJson(String json) async {
+/// 读设置 JSON；没有文件时返回 null。
+Future<String?> readSettingsJson() => readNamedJson(_fileName);
+
+/// 写一个具名 JSON 文件；先写临时文件再改名，写到一半被杀掉也不会留下半截 JSON。
+Future<SettingsWriteResult> writeNamedJson(String name, String json) async {
   if (_inTest) {
     return const SettingsWriteResult(SettingsStore.none, '测试环境不写盘');
   }
@@ -76,7 +82,7 @@ Future<SettingsWriteResult> writeSettingsJson(String json) async {
     final Directory dir = dirs[i];
     try {
       if (!await dir.exists()) await dir.create(recursive: true);
-      final File f = File('${dir.path}${Platform.pathSeparator}$_fileName');
+      final File f = File('${dir.path}${Platform.pathSeparator}$name');
       final File tmp = File('${f.path}.tmp');
       await tmp.writeAsString(json, flush: true);
       await tmp.rename(f.path);
@@ -92,3 +98,7 @@ Future<SettingsWriteResult> writeSettingsJson(String json) async {
   }
   return SettingsWriteResult(SettingsStore.none, failures.join('；'));
 }
+
+/// 写设置 JSON。
+Future<SettingsWriteResult> writeSettingsJson(String json) =>
+    writeNamedJson(_fileName, json);

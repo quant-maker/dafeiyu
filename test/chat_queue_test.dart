@@ -97,7 +97,8 @@ void main() {
       await tester.pumpWidget(wrap(composer(c, busy: false)));
       await tester.pumpAndSettle();
       expect(find.byTooltip('发送'), findsOneWidget);
-      expect(find.byTooltip('按住说话'), findsOneWidget);
+      // 麦克风按图标认：tooltip 里现在还写着「也可以点一下」，文案会变。
+      expect(find.byIcon(Icons.mic_none), findsOneWidget);
       expect(find.byTooltip('停止生成'), findsNothing);
     });
   });

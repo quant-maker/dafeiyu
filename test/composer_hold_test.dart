@@ -37,8 +37,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    final Finder mic = find.byTooltip('按住说话');
-    expect(mic, findsOneWidget);
+    final Finder mic = find.byIcon(Icons.mic_none);
+    expect(mic, findsOneWidget, reason: '麦克风按钮就在输入框右边');
 
     final TestGesture g = await tester.startGesture(tester.getCenter(mic));
     await tester.pump();
@@ -54,7 +54,7 @@ void main() {
     await tester.pumpWidget(_wrap(_composer(onEnd: (bool c) => cancelled = c)));
     await tester.pumpAndSettle();
 
-    final Offset start = tester.getCenter(find.byTooltip('按住说话'));
+    final Offset start = tester.getCenter(find.byIcon(Icons.mic_none));
     final TestGesture g = await tester.startGesture(start);
     await g.moveTo(start + const Offset(0, -90));
     await tester.pump();
@@ -69,7 +69,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final TestGesture g =
-        await tester.startGesture(tester.getCenter(find.byTooltip('按住说话')));
+        await tester.startGesture(tester.getCenter(find.byIcon(Icons.mic_none)));
     await g.cancel();
     await tester.pump();
     expect(cancelled, isTrue);

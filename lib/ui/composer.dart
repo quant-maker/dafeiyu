@@ -245,7 +245,7 @@ class _HoldToTalkButtonState extends State<_HoldToTalkButton> {
       child: Tooltip(
         message: _holding
             ? (_cancelling ? '松手取消' : '松手发送，上滑取消')
-            : '按住说话',
+            : '按住说话；也可以点一下开始，说完再点一下',
         child: SizedBox(
           width: 42,
           height: 42,
