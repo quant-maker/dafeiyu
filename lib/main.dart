@@ -47,6 +47,7 @@ import 'companion/proactive_context.dart';
 import 'companion/transcript.dart';
 import 'companion/turn_status.dart';
 import 'companion/changelog.dart';
+import 'companion/chat_library.dart';
 import 'companion/keyless_search.dart';
 import 'companion/net_error.dart';
 import 'ui/skin.dart';
@@ -1000,6 +1001,12 @@ class ChatStore {
     return out;
   }
 
+  /// 给「历史会话」用：和 history.json 完全同一套行格式。
+  static List<String> encodeRows(List<Message> messages) =>
+      _encode(_keepLast(messages), withImage: true);
+
+  static List<Message> decodeRows(List<String> rows) => _decode(rows);
+
   static Future<List<Message>> load() async {
     final file = await readNamedJson(_file);
     if (file != null) {
@@ -1101,55 +1108,69 @@ class ChatStore {
   static Future<void> _write(List<Message> messages) async {
     final keep = _keepLast(messages);
     final full = _encode(keep, withImage: true);
-    // 文件优先：它不经过插件，插件全挂也存得住。
-    if (await _writeFile(_file, full)) {
-      _mirrorToPrefs(full);
-      return;
+    // **两条路每次都写**。0.77.0 的路子是「文件成功就返回，prefs 只做镜像」，
+    // 结果文件层在主人手机上整层静默失败（systemTemp 指到了不可写目录），
+    // 一次都没落到 prefs，退出重进就是空对话。
+    // 现在哪条成了都算存住，两个都成最好（互为备份）。
+    final bool fileOk = await _writeFile(_file, full);
+    final bool prefsOk = await _writePrefs(keep, full);
+    if (!fileOk && !prefsOk) {
+      debugPrint('[moss] history 两条路都没存住');
     }
-    // 文件没成，退回 prefs（Web 上只有这条路）。
+  }
+
+  /// 写 SharedPreferences；配额不够时先丢图片，再退到最近 100 条。
+  static Future<bool> _writePrefs(List<Message> keep, List<String> full) async {
     SharedPreferences? sp;
     try {
       sp = await SharedPreferences.getInstance();
     } catch (e) {
-      debugPrint('[moss] history save failed, no store at all: $e');
-      return;
+      debugPrint('[moss] history prefs unavailable: $e');
+      return false;
     }
     try {
-      if (await sp.setStringList(_k, full)) return;
+      if (await sp.setStringList(_k, full)) return true;
     } catch (e) {
-      debugPrint('[moss] history save overflow (${full.length} rows): $e');
+      debugPrint('[moss] history prefs overflow (${full.length} rows): $e');
     }
-    // 配额不够时先丢图片，正文比图片重要得多。
     final textOnly = _encode(keep, withImage: false);
     try {
       if (await sp.setStringList(_k, textOnly)) {
         debugPrint('[moss] history saved without images');
-        return;
+        return true;
       }
     } catch (e) {
-      debugPrint('[moss] history save still too big: $e');
+      debugPrint('[moss] history prefs still too big: $e');
     }
     final half = textOnly.length > 100
         ? textOnly.sublist(textOnly.length - 100)
         : textOnly;
     try {
       await sp.setStringList(_k, half);
+      return true;
     } catch (e) {
-      debugPrint('[moss] history save failed everywhere: $e');
+      debugPrint('[moss] history prefs failed everywhere: $e');
+      return false;
     }
   }
 
-  /// 文件写成功后顺手镜像一份到 prefs：老版本降级回去还能看到对话。
-  /// 镜像失败无所谓，文件那份才是真的。
-  static void _mirrorToPrefs(List<String> rows) {
-    unawaited(() async {
-      try {
-        final sp = await SharedPreferences.getInstance();
-        await sp.setStringList(_k, rows);
-      } catch (e) {
-        debugPrint('[moss] history mirror skipped: $e');
-      }
-    }());
+  /// 「对话存在哪」用的体检：两个文件在每一层候选目录里到底有没有、
+  /// prefs 里还有几条。设置页的详情直接显示这些行。
+  static Future<List<String>> diagnose() async {
+    final List<String> out = <String>[];
+    out.add('历史文件 history.json：');
+    out.addAll(await probeNamedJson(_file));
+    out.add('存档文件 history-archive.json：');
+    out.addAll(await probeNamedJson(_archiveFile));
+    final rows = await _prefsRows();
+    out.add('prefs 里的历史：${rows.length} 条（键 $_k）');
+    try {
+      final sp = await SharedPreferences.getInstance();
+      out.add('prefs 里的游标：${sp.getInt(_cursorKey) ?? '没有'}');
+    } catch (e) {
+      out.add('prefs 读不了：$e');
+    }
+    return out;
   }
 }
 
@@ -1381,6 +1402,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String _digest = '';
   String _timeline = '';
   int _summarized = 0;
+
+  /// 当前这段对话在历史会话里的 id：继续聊会覆盖同一段，而不是每句都新开一段。
+  String? _sessionId;
   bool _summarizing = false;
   bool _memoryBooted = false;
 
@@ -1696,6 +1720,12 @@ String _workFailReason = '';
       case AppLifecycleState.paused:
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
+        // 退到后台就把当前对话落盘一次：系统随后随时可能杀进程，
+        // 排队中的那次写盘可能来不及跑完（0.77.0 的血泪）。
+        if (_messages.isNotEmpty) {
+          unawaited(ChatStore.save(_messages));
+          unawaited(_saveSessionSnapshot());
+        }
         _noteHidden();
       case AppLifecycleState.resumed:
         _noteShown();
@@ -5611,6 +5641,80 @@ String _workFailReason = '';
   ///
   /// 这里以前是一键硬删，误触一次整段对话就没了。现在旧对话写进
   /// `moss.history.archive`，并且提示条里能直接恢复。
+  /// 把当前这段收进历史会话（同一个 id 覆盖写，不会越存越多）。
+  Future<void> _saveSessionSnapshot() async {
+    if (_messages.isEmpty) return;
+    try {
+      final meta = await ChatLibrary.save(
+        id: _sessionId,
+        rows: ChatStore.encodeRows(_messages),
+        at: _messages.last.at,
+        cursor: _summarized,
+      );
+      _sessionId = meta.id;
+    } catch (e) {
+      debugPrint('[moss] 历史会话没存住: $e');
+    }
+  }
+
+  /// 历史会话：先把手头这段收好，再让主人挑一段接着聊。
+  Future<void> _openHistory() async {
+    await _saveSessionSnapshot();
+    if (!mounted) return;
+    var sessions = await ChatLibrary.list();
+    while (true) {
+      if (!mounted) return;
+      final picked = await showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: AppPalette.surfaceHi,
+        isScrollControlled: true,
+        builder: (ctx) => _SessionSheet(
+          sessions: sessions,
+          currentId: _sessionId,
+        ),
+      );
+      if (!mounted || picked == null) return;
+      if (picked.startsWith('del:')) {
+        final id = picked.substring(4);
+        await ChatLibrary.remove(id);
+        if (id == _sessionId) _sessionId = null;
+        sessions = await ChatLibrary.list();
+        if (!mounted) return;
+        continue;
+      }
+      await _loadSession(picked.substring(5));
+      return;
+    }
+  }
+
+  /// 打开某一段：换进当前对话，接着聊。
+  Future<void> _loadSession(String id) async {
+    final msgs = ChatStore.decodeRows(await ChatLibrary.rowsOf(id));
+    if (!mounted) return;
+    if (msgs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('这一段没内容了，换一段吧')),
+      );
+      return;
+    }
+    var cursor = 0;
+    for (final m in await ChatLibrary.list()) {
+      if (m.id == id) cursor = m.cursor;
+    }
+    setState(() {
+      _messages
+        ..clear()
+        ..addAll(msgs);
+      _summarized = cursor < 0 ? 0 : (cursor > msgs.length ? msgs.length : cursor);
+      _sessionId = id;
+      _error = null;
+      _chatEpoch++;
+    });
+    unawaited(ChatStore.save(_messages));
+    unawaited(ChatStore.saveCursor(_summarized));
+    _scrollToEnd(animate: false);
+  }
+
   Future<void> _clear() async {
     if (_messages.isEmpty) {
       if (_error != null) setState(() => _error = null);
@@ -5637,12 +5741,14 @@ String _workFailReason = '';
     if (ok != true || !mounted) return;
 
     final old = List<Message>.of(_messages);
+    await _saveSessionSnapshot();
     await ChatStore.archive(old);
     await ChatStore.save(const []);
     if (!mounted) return;
     setState(() {
       _messages.clear();
       _error = null;
+      _sessionId = null;
       _summarized = 0;
       _turnsSinceDigest = 0;
       _chatEpoch++;
@@ -6439,6 +6545,7 @@ String _workFailReason = '';
             _selecting = true;
             _selected.clear();
           }),
+          onHistory: _openHistory,
         ),
         body: Stack(
           children: [
@@ -6573,6 +6680,7 @@ String _workFailReason = '';
     return EmptyState(
       samples: const ['今天有什么好玩的', '帮我看看这张图', '你还记得我吗'],
       onSample: _send,
+      onHistory: _openHistory,
       buildTag: kBuildTag,
       avatarBase64: _settings?.avatar,
       glaze: _settings?.glazeAvatar ?? false,
@@ -7975,6 +8083,43 @@ $_saveDetail
   }
 
   /// 把「上次清空」留下的存档合并回当前对话（撤销提示条 10 秒后就摸不到了）。
+  /// 「对话存在哪」：把 ChatStore.diagnose() 的行原样摊开，带复制。
+  Future<void> _showHistoryWhere() async {
+    final lines = await ChatStore.diagnose();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('对话存在哪'),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              lines.join('\n'),
+              style: AppType.caption.copyWith(
+                color: AppPalette.text2,
+                height: 1.6,
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: lines.join('\n')));
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('复制'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _restoreChat() async {
     final fn = widget.onRestoreChat;
     if (fn == null || _restoringChat) return;
@@ -9141,6 +9286,15 @@ $_saveDetail
                   loading: _restoringChat,
                   onTap: _restoringChat ? null : _restoreChat,
                 ),
+                const SizedBox(height: 10),
+                _SettingsTile(
+                  key: const ValueKey('settings-history-where'),
+                  icon: Icons.folder_open,
+                  title: '对话存在哪',
+                  subtitle: '对话到底写进了哪个文件、prefs 里还剩几条——'
+                      '「重开就空」的时候先看这个',
+                  onTap: _showHistoryWhere,
+                ),
               ],
               const SizedBox(height: 16),
               Divider(height: 1, color: AppPalette.line),
@@ -10303,6 +10457,94 @@ class _NavRow extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             Icon(Icons.chevron_right, size: 18, color: AppPalette.text4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 历史会话的弹层：一行一段，点进去接着聊，右边能删。
+///
+/// 返回值：`open:<id>` 打开、`del:<id>` 删除、null 关掉。
+class _SessionSheet extends StatelessWidget {
+  const _SessionSheet({required this.sessions, this.currentId});
+
+  final List<ChatSessionMeta> sessions;
+  final String? currentId;
+
+  String _when(DateTime at) {
+    final now = DateTime.now();
+    final sameDay = at.year == now.year && at.month == now.month && at.day == now.day;
+    final hm = '${at.hour < 10 ? '0' : ''}${at.hour}:'
+        '${at.minute < 10 ? '0' : ''}${at.minute}';
+    if (sameDay) return '今天 $hm';
+    return '${at.month}月${at.day}日 $hm';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.7,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const SizedBox(height: 14),
+            Text('历史会话', style: AppType.title.copyWith(color: AppPalette.text1)),
+            const SizedBox(height: 4),
+            Text(
+              '点一段就换过去，接着往下聊',
+              style: AppType.caption.copyWith(color: AppPalette.text3),
+            ),
+            const SizedBox(height: 10),
+            Divider(height: 1, color: AppPalette.line),
+            if (sessions.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
+                child: Text(
+                  '还没有存下来的会话。聊过一段之后，退出 App 或者开新会话时，'
+                  '这一段会自动出现在这里。',
+                  textAlign: TextAlign.center,
+                  style: AppType.caption.copyWith(color: AppPalette.text3, height: 1.6),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  itemCount: sessions.length,
+                  separatorBuilder: (_, __) => Divider(height: 1, color: AppPalette.line),
+                  itemBuilder: (BuildContext ctx, int i) {
+                    final s = sessions[i];
+                    final isCurrent = s.id == currentId;
+                    return ListTile(
+                      key: ValueKey<String>('session-${s.id}'),
+                      onTap: () => Navigator.of(ctx).pop('open:${s.id}'),
+                      title: Text(
+                        s.title.isEmpty ? '（没有标题）' : s.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.body.copyWith(color: AppPalette.text1),
+                      ),
+                      subtitle: Text(
+                        '${_when(s.at)} · ${s.count} 条${isCurrent ? ' · 正在聊这段' : ''}',
+                        style: AppType.caption.copyWith(
+                          color: isCurrent ? AppPalette.primary : AppPalette.text3,
+                        ),
+                      ),
+                      trailing: IconButton(
+                        tooltip: '删掉这一段',
+                        icon: Icon(Icons.delete_outline, size: 18, color: AppPalette.text3),
+                        onPressed: () => Navigator.of(ctx).pop('del:${s.id}'),
+                      ),
+                    );
+                  },
+                ),
+              ),
           ],
         ),
       ),

@@ -17,6 +17,7 @@ class EmptyState extends StatelessWidget {
     this.buildTag,
     this.avatarBase64,
     this.glaze = false,
+    this.onHistory,
   });
 
   /// Sample prompts rendered as tappable pills.
@@ -32,6 +33,10 @@ class EmptyState extends StatelessWidget {
 
   /// 琉璃七彩莲花（设置里开着才用）。
   final bool glaze;
+
+  /// 「看看以前的对话」：有历史会话时给一个入口。
+  /// 空对话页最该有的就是这个——不然退出去再进来，人就卡在"接不上"上。
+  final VoidCallback? onHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +74,22 @@ class EmptyState extends StatelessWidget {
                   )
                   .toList(),
             ),
+            if (onHistory != null) ...<Widget>[
+              const SizedBox(height: 22),
+              TextButton.icon(
+                key: const ValueKey<String>('empty-history'),
+                onPressed: onHistory,
+                icon: Icon(
+                  Icons.history_rounded,
+                  size: 16,
+                  color: AppPalette.text2,
+                ),
+                label: Text(
+                  '看看以前的对话',
+                  style: AppType.caption.copyWith(color: AppPalette.text2),
+                ),
+              ),
+            ],
           ],
         ),
       ),

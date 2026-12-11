@@ -15,21 +15,59 @@ bool get _inTest {
 const String _fileName = 'settings.json';
 const String _dirName = 'moss';
 
+/// 安卓当前进程名 —— Flutter 里它就是包名（`/proc/self/cmdline`）。
+///
+/// 0.77.0 是靠 `Directory.systemTemp` 往上推私有目录的，可安卓上它不一定
+/// 是 `/data/user/0/<包名>/cache`（有的设备/引擎给的是 `/tmp`，App 根本
+/// 不可写）。那一刻文件层整层静默失败，设置和历史都退回去靠 prefs——
+/// 主人 12-11 说「退出重进又是初始界面」就是这么来的。这里不再猜：
+/// 直接从进程名拼出 `/data/user/0/<包名>`，读不了再退回老办法。
+String? androidPackageName() {
+  if (!Platform.isAndroid) return null;
+  try {
+    final String raw = File('/proc/self/cmdline').readAsStringSync();
+    final String name = raw.split('\u0000').first.trim();
+    // 包名只可能是这段字符；带冒号的是子进程（:remote），取冒号前那截。
+    final String base = name.contains(':') ? name.split(':').first : name;
+    if (RegExp(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$').hasMatch(base)) {
+      return base;
+    }
+  } catch (_) {}
+  return null;
+}
+
 /// 候选目录，按"活得久"排：
 ///
-/// 1. 私有数据目录。安卓上 `Directory.systemTemp` 是 `/data/user/0/<包名>/cache`，
-///    上一层就是 `/data/user/0/<包名>`——App 自己的地盘，读写不要任何权限，
-///    卸载才会没。**这条路不经过插件**，prefs/path_provider 全挂也照走。
-/// 2. 缓存目录：系统清缓存会没，但总比丢掉强。
-/// 3. 桌面上再兜一个用户数据目录（`%APPDATA%` / `$HOME`）和系统临时目录。
+/// 1. **安卓私有数据目录**：包名从 `/proc/self/cmdline` 拿，直接拼
+///    `/data/user/0/<包名>/files`（`/data/data/<包名>` 是同一个地方的软链）。
+///    这是 App 自己的地盘，读写不要任何权限，卸载才会没，也不经过任何插件。
+/// 2. 从 `Directory.systemTemp` 往上推（老办法，仅当它看起来真在 `/data/` 下）。
+/// 3. 缓存目录：系统清缓存会没，但总比丢掉强。
+/// 4. 桌面上再兜一个用户数据目录（`%APPDATA%` / `$HOME`）和系统临时目录。
+List<Directory> _androidDataDirs() {
+  final List<Directory> out = <Directory>[];
+  final String? pkg = androidPackageName();
+  if (pkg == null) return out;
+  out.add(Directory('/data/user/0/$pkg/files/$_dirName'));
+  out.add(Directory('/data/data/$pkg/files/$_dirName'));
+  out.add(Directory('/data/user/0/$pkg/$_dirName'));
+  return out;
+}
+
 List<Directory> _candidates() {
   final List<Directory> out = <Directory>[];
   final String sep = Platform.pathSeparator;
   final bool sandboxed = Platform.isAndroid || Platform.isIOS;
+  if (Platform.isAndroid) out.addAll(_androidDataDirs());
   if (sandboxed) {
     try {
       final Directory tmp = Directory.systemTemp;
-      out.add(Directory('${tmp.parent.path}$sep$_dirName'));
+      final String parent = tmp.parent.path;
+      // 只在它真的指向 App 的私有区时才排前面；`/tmp` 那种写了也白写。
+      if (parent.contains('${sep}data$sep') || parent.contains('${sep}var$sep') ||
+          parent.contains('/Library/')) {
+        out.add(Directory('$parent$sep$_dirName'));
+      }
       out.add(Directory('${tmp.path}$sep$_dirName'));
     } catch (_) {
       // 连临时目录都问不出来，往下走桌面那套兜底。
@@ -45,7 +83,44 @@ List<Directory> _candidates() {
   try {
     out.add(Directory('${Directory.systemTemp.path}$sep$_dirName'));
   } catch (_) {}
+  final List<Directory> unique = <Directory>[];
+  final Set<String> seen = <String>{};
+  for (final Directory dir in out) {
+    if (seen.add(dir.path)) unique.add(dir);
+  }
+  return unique;
+}
+
+/// 给「对话/设置存在哪」用的体检：每个候选目录现在到底有没有、多大。
+///
+/// 返回的是给人看的行，客户端原样显示（复制给开发者就能定位问题）。
+Future<List<String>> probeNamedJson(String name) async {
+  final List<String> out = <String>[];
+  final String? pkg = androidPackageName();
+  out.add('平台：${Platform.operatingSystem}，包名：${pkg ?? '（拿不到）'}');
+  out.add('systemTemp：${_safeTemp()}');
+  for (final Directory dir in _candidates()) {
+    final String path = '${dir.path}${Platform.pathSeparator}$name';
+    try {
+      final File f = File(path);
+      if (!await f.exists()) {
+        out.add('$path —— 没有');
+        continue;
+      }
+      out.add('$path —— ${await f.length()} 字节');
+    } catch (e) {
+      out.add('$path —— 读不了：$e');
+    }
+  }
   return out;
+}
+
+String _safeTemp() {
+  try {
+    return Directory.systemTemp.path;
+  } catch (e) {
+    return '读不到：$e';
+  }
 }
 
 /// 读一个具名 JSON 文件：按同样的目录顺序试一遍，第一个能读到的算数。
@@ -83,6 +158,10 @@ Future<SettingsWriteResult> writeNamedJson(String name, String json) async {
     try {
       if (!await dir.exists()) await dir.create(recursive: true);
       final File f = File('${dir.path}${Platform.pathSeparator}$name');
+      // 具名文件可以带子目录（`sessions/<id>.json`），父目录一并建出来。
+      if (f.parent.path != dir.path) {
+        await f.parent.create(recursive: true);
+      }
       final File tmp = File('${f.path}.tmp');
       await tmp.writeAsString(json, flush: true);
       await tmp.rename(f.path);

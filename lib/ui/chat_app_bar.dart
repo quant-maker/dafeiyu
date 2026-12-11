@@ -28,6 +28,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onNewChat,
     required this.onSettings,
     this.onMultiSelect,
+    this.onHistory,
   });
 
   static const double height = 68;
@@ -59,6 +60,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   /// 进多选：勾几条，一次复制成一段文本（报问题时贴给我）。
   final VoidCallback? onMultiSelect;
+
+  /// 历史会话：翻回以前那几段接着聊。
+  final VoidCallback? onHistory;
 
   // 68 is the **content** height. Scaffold's `primary: true` path adds the
   // status-bar inset on top, so this widget must stay `primary`.
@@ -150,6 +154,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 onNewChat: onNewChat,
                 onSettings: onSettings,
                 comfyOnline: comfyOnline,
+                onHistory: onHistory,
               )
             else ...<Widget>[
               // Accent (red) is reserved for transient states — recording,
@@ -190,6 +195,14 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                   icon: Icons.checklist_rounded,
                   tooltip: '多选复制',
                   onPressed: onMultiSelect!,
+                ),
+              ],
+              if (onHistory != null) ...<Widget>[
+                const SizedBox(width: 4),
+                _ActionIcon(
+                  icon: Icons.history_rounded,
+                  tooltip: '历史会话',
+                  onPressed: onHistory!,
                 ),
               ],
               const SizedBox(width: 4),
@@ -298,6 +311,7 @@ class _MoreMenu extends StatelessWidget {
     required this.onNewChat,
     required this.onSettings,
     required this.comfyOnline,
+    this.onHistory,
   });
 
   final VoidCallback onFootprints;
@@ -308,6 +322,7 @@ class _MoreMenu extends StatelessWidget {
   final VoidCallback onNewChat;
   final VoidCallback onSettings;
   final bool? comfyOnline;
+  final VoidCallback? onHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -328,6 +343,8 @@ class _MoreMenu extends StatelessWidget {
             onConsole?.call();
           case 'multi':
             onMultiSelect?.call();
+          case 'history':
+            onHistory?.call();
           case 'new':
             onNewChat();
           case 'settings':
@@ -363,6 +380,11 @@ class _MoreMenu extends StatelessWidget {
           PopupMenuItem<String>(
             value: 'multi',
             child: _MenuRow(icon: Icons.checklist_rounded, label: '多选复制'),
+          ),
+        if (onHistory != null)
+          PopupMenuItem<String>(
+            value: 'history',
+            child: _MenuRow(icon: Icons.history_rounded, label: '历史会话'),
           ),
         const PopupMenuDivider(),
         PopupMenuItem<String>(

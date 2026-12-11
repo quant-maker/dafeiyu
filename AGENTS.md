@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 642 个用例，约 70 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 655 个用例，约 70 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -144,10 +144,11 @@ docs/memory-design.md  记忆系统的设计文档
   点非 data 的按钮弹「详情」：存到哪、每层为什么没成、两步可操作的办法、复制按钮。
 - 顺序：**文件 → prefs**。文件成功就结束；文件只到缓存或没成，prefs 能救一次
   （安卓的 prefs 是持久数据，等同 data 层）；都不行才返回 `none`。
-- 文件路径**不经过任何插件**（0.74 用 path_provider，被"通道全断"一起带下水）：
-  安卓/iOS 从 `Directory.systemTemp` 推——`/data/user/0/<包名>/cache` 的上一层
-  就是私有数据目录 → `<data>/moss/settings.json`，兜底 `<cache>/moss/settings.json`；
-  桌面走 `%APPDATA%`/`$HOME`，再兜临时目录。先写 `.tmp` 再 rename。
+- 文件路径**不经过任何插件**（0.74 用 path_provider，被"通道全断"一起带下水）。
+  0.77.1 起安卓**不再猜目录**：`/proc/self/cmdline` 拿包名 →
+  `/data/user/0/<包名>/files/moss/settings.json`（`/data/data/<包名>` 是软链）；
+  再兜 `Directory.systemTemp`（仅当它看着真在 `/data/`、`/var/`、`/Library/` 下）、
+  缓存目录。桌面走 `%APPDATA%`/`$HOME`，再兜临时目录。先写 `.tmp` 再 rename。
 - **权限**：写的是 App 私有目录，安卓不需要任何存储权限，也没有授权弹窗。
   别再在文案里说"去开存储权限"——主人 12-10 就被这句话带偏过。
 - `load()`：文件优先；没有文件退回 prefs，读到就搬进文件。prefs 抛异常只
@@ -161,21 +162,50 @@ docs/memory-design.md  记忆系统的设计文档
   （不再是"一律回盘上读"）；只有系统返回手势（没带结果）才 `Settings.load()`。
   0.74 在 `await s.save()` 抛异常后直接放弃，主人改完等于白改。
 
-### 对话历史存哪（v0.77）
+### 对话历史存哪（v0.77 → 0.77.1）
 
-- 主人 12-11：「聊天记录过几小时打开就没了，也没地方找到历史对话」。
-  原因和 0.74 的设置一样——`ChatStore` 只写 `SharedPreferences`，
-  那条 Pigeon 通道一断就**静默失败**（`debugPrint` 之后当作写成了）。
-- 现在历史写文件：`history.json` / `history-archive.json`，
-  走 `readNamedJson` / `writeNamedJson`（`lib/settings/settings_file_io.dart`，
-  和设置同一套目录：安卓私有数据目录 → 缓存目录 → 桌面兜底；不经过任何插件）。
-  prefs 降级成**镜像**：文件写成功顺手镜像一份，失败就算了。
-- `load()`：文件优先；文件空/不存在才回 prefs 找，找到就搬进文件。
-  这样 0.76 及更早的用户升级上来，第一次打开就把老记录接过来。
+- **0.77.0 的惨痛教训**：改成"文件成功就 return，prefs 只做异步镜像"之后，
+  主人手机上文件层整层静默失败，prefs 一次都没写成，退出重进就是空对话。
+  **现在的规矩：`_write` 两条路每次都写**（`_writeFile` + `_writePrefs`），
+  哪条成了都算存住；prefs 配额不够时先丢图片，再退到最近 100 条。
+- **安卓目录不许猜**。0.77.0 从 `Directory.systemTemp` 往上推，
+  可它不一定是 `/data/user/0/<包名>/cache`（也会是 `/tmp`），
+  那一刻写 `moss/` 全部失败且**不报错**。
+  现在 `androidPackageName()` 读 `/proc/self/cmdline` 拿包名，
+  直接拼 `/data/user/0/<包名>/files/moss`（`/data/data/<包名>` 是软链），
+  systemTemp 那条只在路径含 `/data/`、`/var/`、`/Library/` 时才排后面兜底。
+- 退到后台（paused / inactive / hidden）时 `didChangeAppLifecycleState`
+  会立刻 `ChatStore.save` 一次——排队中的写盘可能来不及跑完。
+- 设置页「会话 → 对话存在哪」（`settings-history-where`）调 `ChatStore.diagnose()`：
+  列出每个候选目录里 `history.json` / `history-archive.json` 有没有、多大，
+  以及 prefs 里几条、游标多少。**"重开变空"先看这个，再猜。**
+
+
 - 文件层在 `flutter test` 里整层短路（`FLUTTER_TEST`）→ 测试仍旧走 prefs mock，
-  所以给历史加断言还是用 `SharedPreferences.setMockInitialValues({})` 那套。
-- 设置页「会话」区的入口叫「找回上一段对话」（`settings-restore-chat`），
-  点一下把上次「存档并清空」的那段合并回来。
+  所以给历史加断言还是用 `SharedPreferences.setMockInitialValues({})` 那套；
+  `test/history_store_test.dart` 就是这么测「文件写不成时 prefs 必须兜住」的。
+- `load()`：文件优先，文件空/不存在才回 prefs，读到就搬进文件（老用户迁移）。
+- 设置页「会话」区两个入口：「找回上一段对话」（`settings-restore-chat`，
+  把上次「存档并清空」的那段合并回来）和「对话存在哪」（`settings-history-where`）。
+
+### 历史会话：能翻回以前那几段（v0.78）
+
+- 主人 12-11：「没有打开历史会话的地方，导致无法继续聊」。之前只有"当前一条历史
+  + 清空前一份存档"，没有"会话"这个概念。现在 `lib/companion/chat_library.dart`：
+  `sessions/index.json`（列表：id / 标题 / 时间 / 条数 / 游标）+
+  `sessions/<id>.json`（那段的消息行，和 `history.json` 同格式）。
+- **行格式只有一套**：`ChatStore.encodeRows` / `decodeRows` 暴露出 `_encode` / `_decode`，
+  不要另写一份编码。
+- 存的时候带 `_sessionId`：同一段继续聊是**覆盖**，不是每句新开一段。
+  何时落一次：退到后台、开新会话（`_clear`）、打开历史列表之前。
+- id 是 `yyyyMMdd-HHmmss`，**撞名自动加 `_2`**（同一秒连开两段时不能互相覆盖）。
+- 最多留 `ChatLibrary.maxSessions = 30` 段，多的把最老的写空（挤掉）。
+- 入口两处：顶栏「更多 → 历史会话」（`ChatAppBar.onHistory`，`chat_app_bar.dart`）
+  和空对话页的「看看以前的对话」（`EmptyState.onHistory`，key `empty-history`）。
+  弹层 `_SessionSheet` 返回 `open:<id>` / `del:<id>`，`_openHistory` 循环处理删除。
+- 点一段就 `_loadSession`：换成当前对话、带上那段的游标、接着聊。
+- 测试注入缝：`ChatLibrary.reader` / `writer` 是静态可替换的（默认真实文件层），
+  `test/history_sessions_test.dart` 用内存 map 测存/列/读/删/挤掉。
 
 ### 称呼：Moss 不是主人（v0.77）
 
