@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'share_policy.dart';
+
 /// How long until the next heartbeat.
 ///
 /// A heartbeat is cheap on purpose: it only touches local state, and the
@@ -115,9 +117,15 @@ class HeartbeatState {
     this.beatsToday = 0,
     this.sharesToday = 0,
     this.sharesTonight = 0,
+    this.linksToday = 0,
+    this.shareAwaitingReply = false,
+    this.ignoredStreak = 0,
+    this.coolShareUntil,
+    List<String>? toldTopics,
     this.lastNote = '',
     Map<String, KnownVoice>? voices,
   })  : day = day ?? _midnight(DateTime.now()),
+        toldTopics = toldTopics ?? <String>[],
         voices = voices ?? <String, KnownVoice>{};
 
   static const String key = 'moss.heartbeat.v1';
@@ -138,11 +146,29 @@ class HeartbeatState {
   /// Shares sent between 22:00 and 07:00, capped separately.
   int sharesTonight;
 
+  /// 今天已经带链接说了几条外面的世界（一天最多一条，见 [linkBudgetLeft]）。
+  int linksToday;
+
+  /// 上一条带链接的话，他到现在还没接。
+  bool shareAwaitingReply;
+
+  /// 连续几条带链接的话没人接——到 2 就冷却，见 [shareCoolingDown]。
+  int ignoredStreak;
+
+  /// 冷却到什么时候（连着两条没人接时设成两天后）。
+  DateTime? coolShareUntil;
+
+  /// 说过的话题指纹（[topicSignature]），一周内同一条只说一次。
+  final List<String> toldTopics;
+
   /// What she was just doing, in her own shorthand.
   String lastNote;
 
   /// `source:name` → who she saw there.
   final Map<String, KnownVoice> voices;
+
+  /// 记着的话题最多留这么多条。
+  static const int maxToldTopics = 40;
 
   static DateTime _midnight(DateTime t) => DateTime(t.year, t.month, t.day);
 
@@ -156,7 +182,51 @@ class HeartbeatState {
     beatsToday = 0;
     sharesToday = 0;
     sharesTonight = 0;
+    linksToday = 0;
   }
+
+  /// 记下一条刚说出去的主动消息。
+  ///
+  /// [topic] 是带链接那一条的话题指纹；没带链接就传空串。
+  /// 如果上一条带链接的话他还没接，就算一次"没被接"，两次后冷却两天。
+  void noteSpoken(
+    DateTime now, {
+    required bool withLink,
+    String topic = '',
+  }) {
+    rollDay(now);
+    lastShareAt = now;
+    sharesToday += 1;
+    if (isNight(now)) sharesTonight += 1;
+    if (!withLink) return;
+    linksToday += 1;
+    if (shareAwaitingReply) {
+      ignoredStreak += 1;
+      if (ignoredStreak >= 2) {
+        coolShareUntil = now.add(const Duration(days: 2));
+      }
+    }
+    shareAwaitingReply = true;
+    final clean = topic.trim();
+    if (clean.isNotEmpty) {
+      toldTopics.add(clean);
+      while (toldTopics.length > maxToldTopics) {
+        toldTopics.removeAt(0);
+      }
+    }
+  }
+
+  /// 他说话了：上一条分享算是被接住了，冷却清零。
+  void noteHeReplied() {
+    if (shareAwaitingReply) {
+      shareAwaitingReply = false;
+      ignoredStreak = 0;
+      coolShareUntil = null;
+    }
+  }
+
+  /// 这条料是不是最近已经说过了。
+  bool alreadyToldTopic(String title) => alreadyTold(toldTopics, title);
 
   void beat(DateTime now) {
     rollDay(now);
@@ -203,6 +273,11 @@ class HeartbeatState {
         'beatsToday': beatsToday,
         'sharesToday': sharesToday,
         'sharesTonight': sharesTonight,
+        'linksToday': linksToday,
+        'shareAwaitingReply': shareAwaitingReply,
+        'ignoredStreak': ignoredStreak,
+        'coolShareUntil': coolShareUntil?.toIso8601String(),
+        'toldTopics': toldTopics,
         'lastNote': lastNote,
         'voices': voices.values.map((v) => v.toJson()).toList(),
       };
@@ -226,6 +301,17 @@ class HeartbeatState {
       beatsToday: _intOf(j['beatsToday']),
       sharesToday: _intOf(j['sharesToday']),
       sharesTonight: _intOf(j['sharesTonight']),
+      linksToday: _intOf(j['linksToday']),
+      shareAwaitingReply: j['shareAwaitingReply'] == true,
+      ignoredStreak: _intOf(j['ignoredStreak']),
+      coolShareUntil:
+          DateTime.tryParse((j['coolShareUntil'] ?? '').toString()),
+      toldTopics: (j['toldTopics'] is List)
+          ? (j['toldTopics'] as List)
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
+          : <String>[],
       lastNote: (j['lastNote'] ?? '').toString(),
       voices: voices,
     );

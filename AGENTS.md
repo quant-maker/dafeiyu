@@ -29,7 +29,7 @@ $dart = "$root\flutter\bin\cache\dart-sdk\bin\dart.exe"
 $snap = "$root\flutter\bin\cache\flutter_tools.snapshot"
 
 & $dart $snap analyze --no-pub          # 必须 "No issues found!"
-& $dart $snap test --no-pub --concurrency=2   # 全量；目前 614 个用例，约 70 秒
+& $dart $snap test --no-pub --concurrency=2   # 全量；目前 639 个用例，约 70 秒
 ```
 
 - **`analyze` 必须干净**，warning 也算失败（CI 同样跑它）。
@@ -173,6 +173,34 @@ docs/memory-design.md  记忆系统的设计文档
   0.75 改掉（详见上面「设置存哪」）。
 - 网络错误一律过 `lib/companion/net_error.dart` 的 `friendlyNetError()`：
   域名解析 / 拒连 / 超时 / 证书各有说法，认不出的才原样显示 `$e`。
+
+### 主动开口说什么（v0.72 → 0.76）
+
+主人 12-11：「现在老发新闻，虽然有点人气但是时间长了像个播报员」。
+病根不是频率，是**料**：抓的是华尔街见闻 / HN / V2EX，四十分钟一批；
+判断开口的条件 `hasMaterial` = 收件箱里有没分享过的，这个条件几乎永远成立，
+于是每次想说话都被推到分享那条路上。去重只有 URL 级，同一件事换个链接
+就又算"新料"。改法在 `lib/companion/share_policy.dart`（纯函数，全部有测试）：
+
+- **一天一条链接**（`linkBudgetLeft`），**22:00–09:00 不发资讯**（`linkAllowedAt`）。
+  不是频率配额，是性格：他不会一天给你发三条链接，也不会半夜念财报。
+- **话题指纹**（`topicShingles` / `sameTopic`）：中文双字组 + 英文词，
+  重合度 ≥ 0.5 算同一件事；`HeartbeatState.toldTopics` 记最近 40 条，
+  一周内同一件事只说一次。
+- **兴趣回声**：带链接的话发出去后 `shareAwaitingReply = true`；
+  他说话 → `noteHeReplied()` 清零；连两条没被接（或一条悬了三小时仍没接，
+  `shareIgnored`，超过十二小时算翻篇）→ `coolShareUntil` 冷却两天。
+- **料先过筛**（`_shareMaterial`）：预算 + 夜间 + 冷却 + 话题新鲜度 + 对不对得上
+  当下谈话（`onTopic`）。对不上也一样能在安静三小时以上偶发放一条。
+  筛完是空 → `mode` 从 share 降级成 chat（`_speakUp` 里就地降级），
+  prompt 也明说「外面的事今天先不用提」。
+- **先说自己的事**（`pickSpeakKind` / `speakKindDirection`）：池子是
+  自己的事 → 他的事 → 外面的事，链接永远排最后。`_heartbeatPrompt` 里
+  材料只放最后、最多两条，不再是开头一张五行清单——以前清单在最显眼的位置，
+  他当然只会念清单。
+- 心跳状态行会写「外面的事说了 N 条」/「今天还没提外面的事」，主人能自己核对。
+- 记账统一走 `HeartbeatState.noteSpoken(now, withLink:, topic:)`，
+  **不要**再在 `_speakUp` 里手写 `sharesToday += 1`——那样链接预算和话题记忆会漏记。
 
 ### 多选复制（v0.62 → 0.72）
 

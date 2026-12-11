@@ -54,6 +54,7 @@ import 'companion/memory_index.dart';
 import 'companion/writing.dart';
 import 'companion/fetch_fallback.dart';
 import 'companion/self_life.dart';
+import 'companion/share_policy.dart';
 import 'companion/voice.dart';
 import 'companion/initiative_budget.dart';
 import 'comfy/comfy.dart';
@@ -4716,6 +4717,59 @@ String _workFailReason = '';
     if (mounted) setState(() {});
   }
 
+  /// 今天还能不能带链接说外面的世界：一天一条、只在白天、没在冷却期。
+  ///
+  /// 这两条不是频率配额，是性格——他不会一天给你发三条链接，也不会半夜
+  /// 给你念财报（主人 12-11：老发新闻，久了像个播报员）。
+  bool _linkBudgetOpen(DateTime now) =>
+      linkBudgetLeft(_heart.linksToday) &&
+      linkAllowedAt(now) &&
+      !shareCoolingDown(
+        ignoredStreak: _heart.ignoredStreak,
+        coolUntil: _heart.coolShareUntil,
+        now: now,
+      ) &&
+      // 上一条链接悬了三小时还没人接，也算"没被接"。
+      !shareIgnored(
+        awaiting: _heart.shareAwaitingReply,
+        lastShareAt: _heart.lastShareAt,
+        now: now,
+      );
+
+  /// 他最近说过的几句话，用来判断一条料对不对得上当下的谈话。
+  String _recentTalk() {
+    final List<Message> tail = _messages
+        .where((m) => m.content.trim().isNotEmpty)
+        .toList();
+    final start = tail.length <= 6 ? 0 : tail.length - 6;
+    return tail.sublist(start).map((m) => m.content).join(' ');
+  }
+
+  /// 这一轮能拿出来说的料。
+  ///
+  /// 顺序就是"该被看见"的顺序：先话题对得上的，再是安静久了才偶发放的。
+  /// 空列表意味着这一轮不谈外面的世界——他就只说自己的事，或者不说。
+  List<FeedItem> _shareMaterial(DateTime now,
+      {required Duration quietFor}) {
+    if (!_linkBudgetOpen(now)) return const <FeedItem>[];
+    final String talk = _recentTalk();
+    final List<FeedItem> onTopicItems = <FeedItem>[];
+    final List<FeedItem> offTopicItems = <FeedItem>[];
+    for (final FeedItem item in _inbox.items) {
+      if (_heart.alreadyToldTopic(item.title)) continue;
+      final bool hit = onTopic(item.title, talk);
+      final bool worth = linkWorthSaying(
+        onTopic: hit,
+        topicFresh: true,
+        budgetOk: true,
+        quietFor: quietFor,
+      );
+      if (!worth) continue;
+      (hit ? onTopicItems : offTopicItems).add(item);
+    }
+    return <FeedItem>[...onTopicItems, ...offTopicItems].take(3).toList();
+  }
+
   /// She has a say in when to talk: if she just read something and it has been
   /// quiet for a while, she is allowed to bring it up on her own.
   /// 心跳之后要不要开口，他自己判断。
@@ -4739,7 +4793,7 @@ String _workFailReason = '';
     final decide = heartbeatDecision(
       quietFor: quietFor,
       unanswered: _unansweredRuns(),
-      hasMaterial: _inbox.unsharedCount > 0,
+      hasMaterial: _shareMaterial(now, quietFor: quietFor).isNotEmpty,
       shareAllowed: s.proactiveShareEnabled,
     );
     if (decide == InitiativeMode.silent) return;
@@ -4789,6 +4843,12 @@ String _workFailReason = '';
     if (_heart.lastNote.trim().isNotEmpty) {
       parts.add(_shorten(_heart.lastNote, 22));
     }
+    // 让主人能看见「他今天有没有在念新闻」：0.76 起一天最多一条。
+    if (_heart.linksToday > 0) {
+      parts.add('外面的事说了 ${_heart.linksToday} 条');
+    } else if (_linkBudgetOpen(now)) {
+      parts.add('今天还没提外面的事');
+    }
     return parts.join(' · ');
   }
 
@@ -4808,6 +4868,8 @@ String _workFailReason = '';
   void _noteUserMessage() {
     final now = DateTime.now();
     _rollDay(now);
+    // 他开口了：上一条带链接的话算是被接住，冷却清零。
+    _heart.noteHeReplied();
     _lastInteraction = now;
     _persistBudget();
     _ignoredTimer?.cancel();
@@ -4907,17 +4969,21 @@ String _workFailReason = '';
     );
   }
 
-  String _sharePrompt() {
-    final buffer = StringBuffer(
-      '你现在有个空档。手上有这些还没跟他说过的东西，挑一条真的让你有想法的：\n',
-    );
-    final items = _inbox.items.take(5).toList();
+  String _sharePrompt([List<FeedItem>? material]) {
+    final List<FeedItem> items = material ?? _inbox.items.take(3).toList();
+    final buffer = StringBuffer('你现在有个空档。\n');
     if (items.isEmpty) {
-      buffer.writeln('- （手头没有现成的，可去 https://www.v2ex.com/api/topics/hot.json 取一次）');
-    } else {
-      for (final item in items) {
-        buffer.writeln('- ${item.title}（${item.source}）：${item.url}');
-      }
+      // 今天外面的世界已经说过了（或者没找到对得上的）——那就说自己的事。
+      buffer
+        ..writeln('今天外面的世界你已经跟他说过一嘴了，这会儿不必再来一条。')
+        ..writeln('改成说你自己这边的事，或者就随口问一句；没有想说的就回 SILENCE。');
+      final String self = _selfLifeLine();
+      if (self.isNotEmpty) buffer.writeln('\n$self');
+      return buffer.toString();
+    }
+    buffer.writeln('手上有这些还没跟他说过的东西，最多挑一条真的让你有想法的：');
+    for (final item in items) {
+      buffer.writeln('- ${item.title}（${item.source}）：${item.url}');
     }
     buffer.writeln();
     buffer.writeln(
@@ -4928,27 +4994,36 @@ String _workFailReason = '';
       '三条以内，他回不回都无所谓。\n'
       '要是没一条让你有话说，就只回 SILENCE——凑数比不说更难看。',
     );
+    final String self = _selfLifeLine();
+    if (self.isNotEmpty) buffer.writeln('\n$self');
+    buffer.writeln(
+      '\n补一句：他更喜欢听你自己的事，不是听你转述世界。'
+      '先想想今天有没有什么跟你有关的，再决定要不要提那条料。',
+    );
     return buffer.toString();
   }
 
   /// The nudge behind a heartbeat message: she is not answering anyone, she
   /// just came back from reading something and felt like mentioning it.
-  String _heartbeatPrompt({Duration quietFor = const Duration(days: 1)}) {
+  String _heartbeatPrompt({
+    Duration quietFor = const Duration(days: 1),
+    List<FeedItem> material = const <FeedItem>[],
+  }) {
     final bool hot = quietFor < const Duration(minutes: 6);
     final bool drifting = quietFor < const Duration(minutes: 12);
     final buffer = StringBuffer('你刚自己逛了一圈（心跳）。\n');
     buffer.writeln(heartbeatSituation(quietFor));
-    if (!drifting) {
-      // 只有话题真散了才把材料摆出来；还在聊的时候给他看，他就会岔开。
-      buffer.writeln('\n手上的这些是刚看到的东西：');
-      final items = _inbox.items.take(5).toList();
-      if (items.isEmpty) {
-        buffer.writeln('- （这次没看到什么）');
-      } else {
-        for (final item in items) {
-          buffer.writeln('- ${item.title}（${item.source}）：${item.url}');
-        }
+    // 材料放最后、只放对得上的那条；以前一上来就是五条带链接的清单，
+    // 他当然只会念清单（0.76 改掉：先说自己的事）。
+    if (!drifting && material.isNotEmpty) {
+      buffer.writeln('\n另外，刚读到这么一条（最多顺口提一句，不提也行）：');
+      for (final item in material.take(2)) {
+        buffer.writeln('- ${item.title}（${item.source}）：${item.url}');
       }
+    } else if (!drifting && _inbox.items.isNotEmpty) {
+      buffer.writeln(
+        '\n（外面的事今天先不用提：要么已经说过一条，要么这会儿不该说新闻。）',
+      );
     }
     final voices = _heart.familiar.take(3).toList();
     if (voices.isNotEmpty) {
@@ -4957,13 +5032,17 @@ String _workFailReason = '';
         '顺口提一句「又看到你」那种可以，但别编造和他们的对话。',
       );
     }
-    // 别每次都只剩「我看到一篇」：三种料轮着来（自己的事 / 他的事 / 刚看到的）。
-    final String direction = shareDirection(
-      _proactiveToday,
-      hasInbox: _inbox.items.isNotEmpty,
+    // 别每次都只剩「我看到一篇」：先自己的事，再他的事，最后才是外面的事。
+    final SpeakKind kind = pickSpeakKind(
+      spokenToday: _proactiveToday,
       hasSelfLife: _selfLifeLine().isNotEmpty,
+      hasAboutHim: (_heart.familiar.isNotEmpty || _footprints.length >= 3),
+      linkAvailable: material.isNotEmpty,
     );
-    if (direction.isNotEmpty) buffer.writeln('\n$direction');
+    final String direction = speakKindDirection(kind);
+    if (direction.isNotEmpty) buffer.writeln('\n这一轮往这儿说：$direction');
+    final String self = _selfLifeLine();
+    if (self.isNotEmpty) buffer.writeln('\n$self');
     buffer
       ..writeln('\n你现在：${activityAt(DateTime.now())}。')
       ..writeln('可以顺口说一句自己在干嘛，但别每次都说。');
@@ -5076,7 +5155,7 @@ String _workFailReason = '';
       if (mode == InitiativeMode.silent) {
         return '$stamp · 正在聊，他收着没插话';
       }
-    } else if (_inbox.unsharedCount > 0 &&
+    } else if (_shareMaterial(DateTime.now(), quietFor: quietFor).isNotEmpty &&
         (trigger == InitiativeTrigger.longSilence ||
             trigger == InitiativeTrigger.manual)) {
       mode = InitiativeMode.share;
@@ -5169,6 +5248,17 @@ String _workFailReason = '';
         .join('\n');
     if (recent.isEmpty) return 'silent';
 
+    final Duration quietFor = _lastInteraction == null
+        ? const Duration(days: 1)
+        : DateTime.now().difference(_lastInteraction!);
+    // 外面的世界要过筛子：今天发过一条链接、天黑了、或者连着两条你都没接，
+    // 这一轮就不谈新闻，改成说自己的事（主人 12-11：久了像个播报员）。
+    final List<FeedItem> material =
+        _shareMaterial(DateTime.now(), quietFor: quietFor);
+    if (mode == InitiativeMode.share && material.isEmpty) {
+      mode = InitiativeMode.chat;
+      debugPrint('[moss] share skipped: no link worth telling right now');
+    }
     final isShare = mode == InitiativeMode.share;
     final isHeartbeat = trigger == InitiativeTrigger.heartbeat;
     try {
@@ -5177,12 +5267,8 @@ String _workFailReason = '';
       // 旧事：给他一颗很久没碰的星当话头，用不用由他决定。
       var nudge = isShare
           ? (isHeartbeat
-              ? _heartbeatPrompt(
-                  quietFor: _lastInteraction == null
-                      ? const Duration(days: 1)
-                      : DateTime.now().difference(_lastInteraction!),
-                )
-              : _sharePrompt())
+              ? _heartbeatPrompt(quietFor: quietFor, material: material)
+              : _sharePrompt(material))
           : trigger == InitiativeTrigger.afterthought
               ? _followUpPrompt()
               : _chatNudge;
@@ -5209,7 +5295,7 @@ String _workFailReason = '';
         // One more fetch with an explicit nudge, then give up quietly.
         said = await _runProactiveTurn(
           s,
-          '${_sharePrompt()}\n你刚想发的那条链接之前已经发过了，换一条。',
+          '${_sharePrompt(material)}\n你刚想发的那条链接之前已经发过了，换一条。',
         );
         if (!mounted ||
             said.isEmpty ||
@@ -5231,11 +5317,25 @@ String _workFailReason = '';
       // 「|||」在他的主动消息里同样要拆成几条发，不能把分隔符露出来。
       unawaited(_splitIntoSentences(spoken));
       _persistBudget();
-      _heart
-        ..rollDay(now)
-        ..lastShareAt = now
-        ..sharesToday += 1;
-      if (HeartbeatState.isNight(now)) _heart.sharesTonight += 1;
+      // 话题指纹：他真提到的那条料算"说过了"；找不到就退回第一条，
+      // 宁可多记一条，也别让同一件事第二天又当成新料。
+      String topic = '';
+      if (isShare && urls.isNotEmpty) {
+        FeedItem? best;
+        var bestHit = 0.0;
+        for (final FeedItem item in material) {
+          final double hit =
+              topicOverlap(topicShingles(item.title), topicShingles(said));
+          if (hit > bestHit) {
+            bestHit = hit;
+            best = item;
+          }
+        }
+        topic = topicSignature((best ?? (material.isEmpty ? null : material.first))
+                ?.title ??
+            '');
+      }
+      _heart.noteSpoken(now, withLink: urls.isNotEmpty, topic: topic);
       unawaited(_heart.save());
       unawaited(ChatStore.save(_messages));
       _scrollToEnd();
